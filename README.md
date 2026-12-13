@@ -27,7 +27,7 @@ Android remote control app and complete IR/ADB/Bluetooth specification for **CAR
 ## What's New in v1.1.0
 
 - **Bluetooth HID Remote Mode (Android 9+):** Emulates a Bluetooth Keyboard, Media Remote, and Mouse directly with your CARO TV box.
-- **~22× Faster Wi-Fi ADB:** Keeps a persistent interactive shell stream open with native `/dev/input/event0` scancodes instead of spawning `input keyevent` on every press.
+- **~22× Faster Wi-Fi ADB + Auto-Scan:** Keeps a persistent interactive shell stream open with native `/dev/input/event0` scancodes, and includes a built-in **Auto-Scan Wi-Fi** button to find your CARO TV box even if its DHCP IP changes.
 - **Interactive Touchpad / Mouse Mode:** Drag-to-move pointer, tap-to-click, and scroll across Bluetooth and Wi-Fi ADB (plus `0x47` IR mouse toggle).
 - **Floating Keyboard Dialog:** Opens cleanly above your phone's soft keyboard with full typing in Wi-Fi ADB & Bluetooth HID, plus digits/symbols (`0-9`, `.`, `@`, `Tab`, `Enter`) in IR mode.
 - **4 Themes + Custom Accent Colors + 120 FPS:**

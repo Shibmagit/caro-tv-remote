@@ -12,7 +12,9 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -42,6 +45,8 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.BluetoothConnected
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Home
@@ -54,6 +59,7 @@ import androidx.compose.material.icons.filled.Mouse
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
@@ -61,15 +67,16 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Wifi
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -92,6 +99,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.uistb.remote.adb.DiscoveredBox
 import com.uistb.remote.bt.BtConnectionStatus
 import com.uistb.remote.ir.NecIrEncoder
 import com.uistb.remote.model.RemoteButton
@@ -328,6 +338,10 @@ fun RemoteScreen(viewModel: RemoteViewModel) {
         NetworkSettingsDialog(
             initialHost = state.settings.host,
             initialPort = state.settings.port,
+            isScanning = state.isScanningLan,
+            scanMessage = state.lanScanMessage,
+            discoveredBoxes = state.discoveredBoxes,
+            onScanLan = { viewModel.scanLanForBoxes() },
             onDismiss = { showNetworkDialog = false },
             onSave = { host, port ->
                 showNetworkDialog = false
@@ -341,6 +355,7 @@ fun RemoteScreen(viewModel: RemoteViewModel) {
             btStatus = btStatus,
             onDismiss = { showBluetoothDialog = false },
             onRefresh = { viewModel.initAndRefreshBluetooth() },
+            onDisconnect = { viewModel.disconnectBluetooth() },
             onConnectDevice = { mac ->
                 viewModel.connectBluetoothDevice(mac)
                 showBluetoothDialog = false
@@ -407,6 +422,7 @@ private fun MainRemoteTab(state: RemoteUiState, viewModel: RemoteViewModel) {
                     hapticsEnabled = haptics,
                     onMove = { dx, dy -> viewModel.sendMouseMove(dx, dy) },
                     onClick = { viewModel.sendMouseClick() },
+                    onRightClick = { viewModel.press(UiStbButtons.BACK) },
                     onScroll = { delta -> viewModel.sendMouseScroll(delta) },
                     onIrMouseToggle = { viewModel.press(UiStbButtons.MOUSE_TOGGLE) }
                 )
@@ -747,45 +763,149 @@ private fun ColorKey(
 private fun NetworkSettingsDialog(
     initialHost: String,
     initialPort: Int,
+    isScanning: Boolean,
+    scanMessage: String?,
+    discoveredBoxes: List<DiscoveredBox>,
+    onScanLan: () -> Unit,
     onDismiss: () -> Unit,
     onSave: (String, Int) -> Unit
 ) {
     var host by remember { mutableStateOf(initialHost) }
     var portText by remember { mutableStateOf(initialPort.toString()) }
+    val tokens = LocalRemoteVisualTokens.current
 
-    AlertDialog(
+    Dialog(
         onDismissRequest = onDismiss,
-        title = { Text("CARO TV Box IP (Wi-Fi ADB)") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            tonalElevation = 8.dp,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, tokens.rimLight),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 24.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.Wifi, contentDescription = null, tint = tokens.accent)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "Wi-Fi ADB Connection",
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = tokens.fontFamily,
+                        fontSize = 17.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, contentDescription = "Close")
+                    }
+                }
+
+                // Auto-discover CARO TV boxes on LAN
+                Button(
+                    onClick = onScanLan,
+                    enabled = !isScanning,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    if (isScanning) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = tokens.onAccent
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Scanning Wi-Fi for CARO TV...")
+                    } else {
+                        Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Auto-Scan Wi-Fi for CARO TV")
+                    }
+                }
+
+                scanMessage?.let { msg ->
+                    Text(msg, fontSize = 11.sp, color = tokens.accent)
+                }
+
+                if (discoveredBoxes.isNotEmpty()) {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 150.dp)
+                    ) {
+                        items(discoveredBoxes, key = { it.ip }) { box ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(tokens.glassFill)
+                                    .border(1.dp, tokens.accent.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        host = box.ip
+                                        portText = box.port.toString()
+                                        onSave(box.ip, box.port)
+                                    }
+                                    .padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.Tv, contentDescription = null, tint = tokens.accent)
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        box.modelName ?: if (box.busy) "TV Box (busy / another ADB open)" else "ADB TV Box",
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.sp
+                                    )
+                                    Text("${box.ip}:${box.port}", fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                                }
+                                Text("Connect", color = tokens.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+
                 OutlinedTextField(
                     value = host,
                     onValueChange = { host = it },
-                    label = { Text("IP Address") },
-                    singleLine = true
+                    label = { Text("Box IP Address") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = portText,
                     onValueChange = { portText = it.filter(Char::isDigit) },
                     label = { Text("ADB TCP Port") },
-                    singleLine = true
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
                 )
                 Text(
-                    "Note: Android adbd accepts one TCP client at a time. Disconnect other adb hosts before connecting.",
-                    fontSize = 12.sp,
+                    "Note: Android adbd allows one TCP client at a time. Disconnect other adb hosts if connection fails.",
+                    fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onDismiss) { Text("Cancel") }
+                    Spacer(Modifier.width(8.dp))
+                    Button(onClick = { onSave(host, portText.toIntOrNull() ?: 5555) }) {
+                        Text("Save & Connect")
+                    }
+                }
             }
-        },
-        confirmButton = {
-            Button(onClick = { onSave(host, portText.toIntOrNull() ?: 5555) }) {
-                Text("Save & Connect")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
         }
-    )
+    }
 }
 
 @Composable
@@ -793,48 +913,180 @@ private fun BluetoothDevicesDialog(
     btStatus: BtConnectionStatus,
     onDismiss: () -> Unit,
     onRefresh: () -> Unit,
+    onDisconnect: () -> Unit,
     onConnectDevice: (String) -> Unit
 ) {
     val context = LocalContext.current
-    AlertDialog(
+    val tokens = LocalRemoteVisualTokens.current
+
+    Dialog(
         onDismissRequest = onDismiss,
-        title = { Text("Bluetooth HID Devices") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            tonalElevation = 8.dp,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, tokens.rimLight),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 24.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        if (btStatus.connectedDeviceName != null) Icons.Default.BluetoothConnected else Icons.Default.Bluetooth,
+                        contentDescription = null,
+                        tint = if (btStatus.connectedDeviceName != null) Color(0xFF4ADE80) else tokens.accent
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Bluetooth Remote",
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = tokens.fontFamily,
+                            fontSize = 17.sp
+                        )
+                        Text(
+                            if (btStatus.connectedDeviceName != null) "Connected: ${btStatus.connectedDeviceName}"
+                            else "Select your paired CARO TV box (UiSTB-20F)",
+                            fontSize = 11.sp,
+                            color = if (btStatus.connectedDeviceName != null) Color(0xFF4ADE80)
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(onClick = onRefresh) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Refresh")
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, contentDescription = "Close")
+                    }
+                }
+
+                if (!btStatus.bluetoothEnabled) {
+                    Text(
+                        "Bluetooth is OFF on your phone. Turn it on to connect.",
+                        color = Color(0xFFEF4444),
+                        fontSize = 12.sp
+                    )
+                }
+
+                if (btStatus.connectedDeviceName != null) {
+                    OutlinedButton(
+                        onClick = onDisconnect,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text("Disconnect ${btStatus.connectedDeviceName}")
+                    }
+                }
+
                 Text(
-                    "Pair your phone with your CARO TV box (UiSTB-20F) in Bluetooth Settings first, then tap it below:",
+                    "Paired Devices (${btStatus.bondedDevices.size})",
+                    fontWeight = FontWeight.SemiBold,
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (!btStatus.bluetoothEnabled) {
-                    Text("Bluetooth is OFF on your phone.", color = Color(0xFFEF4444), fontSize = 12.sp)
-                }
+
                 if (btStatus.bondedDevices.isEmpty()) {
-                    Text("No paired Bluetooth devices found.", fontSize = 12.sp)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 18.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("No paired Bluetooth devices found.", fontSize = 13.sp)
+                    }
                 } else {
-                    btStatus.bondedDevices.forEach { (name, mac) ->
-                        OutlinedButton(
-                            onClick = { onConnectDevice(mac) },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("$name ($mac)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 120.dp, max = 310.dp)
+                    ) {
+                        items(btStatus.bondedDevices, key = { it.second }) { (name, mac) ->
+                            val isTvBox = name.contains("UiSTB", ignoreCase = true) ||
+                                name.contains("CARO", ignoreCase = true) ||
+                                name.contains("Amlogic", ignoreCase = true)
+                            val isThisConnected = btStatus.connectedDeviceName == name
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        if (isThisConnected) Color(0x224ADE80)
+                                        else if (isTvBox) tokens.accent.copy(alpha = 0.14f)
+                                        else tokens.glassFill
+                                    )
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (isThisConnected) Color(0xFF4ADE80)
+                                        else if (isTvBox) tokens.accent
+                                        else tokens.rimDark.copy(alpha = 0.5f),
+                                        shape = RoundedCornerShape(14.dp)
+                                    )
+                                    .clickable { onConnectDevice(mac) }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    if (isTvBox) Icons.Default.Tv else Icons.Default.Bluetooth,
+                                    contentDescription = null,
+                                    tint = if (isTvBox) tokens.accent else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        name,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 14.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        mac,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Text(
+                                    if (isThisConnected) "Active" else "Connect",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isThisConnected) Color(0xFF4ADE80) else tokens.accent
+                                )
+                            }
                         }
                     }
                 }
-                TextButton(
-                    onClick = {
-                        context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
-                    }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Open Android Bluetooth Settings")
+                    OutlinedButton(
+                        onClick = { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text("Pair New Device", fontSize = 12.sp)
+                    }
+                    Button(
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(0.7f),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text("Done", fontSize = 12.sp)
+                    }
                 }
             }
-        },
-        confirmButton = {
-            Button(onClick = onRefresh) { Text("Refresh") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Close") }
         }
-    )
+    }
 }

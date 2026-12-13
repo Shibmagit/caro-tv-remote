@@ -6,6 +6,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.uistb.remote.BuildConfig
 import com.uistb.remote.adb.AdbTcpClient
+import com.uistb.remote.adb.DiscoveredBox
+import com.uistb.remote.adb.LanScanner
 import com.uistb.remote.bt.BluetoothHidController
 import com.uistb.remote.bt.BtConnectionStatus
 import com.uistb.remote.ir.IrBlasterController
@@ -25,6 +27,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicInteger
 
 enum class TransportMode(val label: String) {
     WIFI_ADB("Wi-Fi ADB"),
@@ -42,7 +45,10 @@ data class RemoteUiState(
     val settings: AppSettings = AppSettings(),
     val checkingUpdate: Boolean = false,
     val updateMessage: String? = null,
-    val availableRelease: ReleaseInfo? = null
+    val availableRelease: ReleaseInfo? = null,
+    val isScanningLan: Boolean = false,
+    val discoveredBoxes: List<DiscoveredBox> = emptyList(),
+    val lanScanMessage: String? = null
 )
 
 class RemoteViewModel(application: Application) : AndroidViewModel(application) {
@@ -74,6 +80,9 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     val uiState: StateFlow<RemoteUiState> = _uiState.asStateFlow()
 
     private var holdJob: Job? = null
+    private var mouseFlushJob: Job? = null
+    private val pendingMouseDx = AtomicInteger(0)
+    private val pendingMouseDy = AtomicInteger(0)
 
     private fun loadSettings(): AppSettings {
         val styleName = prefs.getString("theme_style", ThemeStyle.LIQUID_GLASS.name)
@@ -203,6 +212,36 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun disconnectBluetooth() {
+        bluetoothController.disconnect()
+        _uiState.update { it.copy(statusText = "Bluetooth disconnected") }
+    }
+
+    fun scanLanForBoxes() {
+        if (_uiState.value.isScanningLan) return
+        val port = _uiState.value.settings.port
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isScanningLan = true,
+                    lanScanMessage = "Scanning Wi-Fi network on port $port..."
+                )
+            }
+            val found = LanScanner.scanPort5555(port)
+            _uiState.update {
+                it.copy(
+                    isScanningLan = false,
+                    discoveredBoxes = found,
+                    lanScanMessage = if (found.isEmpty()) {
+                        "No ADB boxes found on port $port. Make sure Wi-Fi and Debugging are ON."
+                    } else {
+                        "Found ${found.size} device(s) — tap one to connect"
+                    }
+                )
+            }
+        }
+    }
+
     fun press(button: RemoteButton) {
         viewModelScope.launch { sendOnce(button) }
     }
@@ -232,17 +271,29 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
 
     fun sendMouseMove(dx: Int, dy: Int) {
         if (dx == 0 && dy == 0) return
-        viewModelScope.launch {
-            when (_uiState.value.mode) {
-                TransportMode.WIFI_ADB -> {
-                    if (ensureAdbConnected()) {
-                        adbClient.sendMouseMove(dx, dy)
+        pendingMouseDx.addAndGet(dx)
+        pendingMouseDy.addAndGet(dy)
+        if (mouseFlushJob?.isActive == true) return
+
+        mouseFlushJob = viewModelScope.launch {
+            // Coalesce high-rate touch frames to ~28 Hz so ADB shell & BT HID never backlog
+            while (isActive) {
+                val mx = pendingMouseDx.getAndSet(0)
+                val my = pendingMouseDy.getAndSet(0)
+                if (mx == 0 && my == 0) break
+
+                when (_uiState.value.mode) {
+                    TransportMode.WIFI_ADB -> {
+                        if (ensureAdbConnected()) {
+                            adbClient.sendMouseMove(mx, my)
+                        }
                     }
+                    TransportMode.BLUETOOTH_HID -> {
+                        bluetoothController.sendMouseReport(0, mx, my, 0)
+                    }
+                    TransportMode.IR_BLASTER -> Unit
                 }
-                TransportMode.BLUETOOTH_HID -> {
-                    bluetoothController.sendMouseReport(0, dx, dy, 0)
-                }
-                TransportMode.IR_BLASTER -> Unit
+                delay(35L)
             }
         }
     }
@@ -420,6 +471,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
 
     override fun onCleared() {
         stopHold()
+        mouseFlushJob?.cancel()
         bluetoothController.release()
         super.onCleared()
     }

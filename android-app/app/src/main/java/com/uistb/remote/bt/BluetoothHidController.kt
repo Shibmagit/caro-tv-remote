@@ -118,7 +118,14 @@ class BluetoothHidController(private val context: Context) {
             runCatching {
                 btAdapter?.bondedDevices
                     ?.map { (it.name ?: "Unknown Device") to it.address }
-                    ?.sortedBy { it.first }
+                    ?.sortedWith(
+                        compareByDescending<Pair<String, String>> { (name, _) ->
+                            name.contains("UiSTB", ignoreCase = true) ||
+                                name.contains("CARO", ignoreCase = true) ||
+                                name.contains("Amlogic", ignoreCase = true) ||
+                                name.contains("TV", ignoreCase = true)
+                        }.thenBy { it.first.lowercase() }
+                    )
                     ?: emptyList()
             }.getOrDefault(emptyList())
         } else {

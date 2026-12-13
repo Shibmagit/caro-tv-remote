@@ -14,7 +14,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -65,8 +66,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -278,14 +282,14 @@ fun TouchpadCard(
     hapticsEnabled: Boolean,
     onMove: (Int, Int) -> Unit,
     onClick: () -> Unit,
+    onRightClick: () -> Unit,
     onScroll: (Int) -> Unit,
     onIrMouseToggle: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalRemoteVisualTokens.current
     val haptics = LocalHapticFeedback.current
-    var carryX by remember { mutableStateOf(0f) }
-    var carryY by remember { mutableStateOf(0f) }
+    val touchSlop = LocalViewConfiguration.current.touchSlop
 
     ThemedPanel(
         modifier = modifier.fillMaxWidth().height(size),
@@ -306,29 +310,45 @@ fun TouchpadCard(
                         shape = RoundedCornerShape(18.dp)
                     )
                     .pointerInput(mode) {
-                        detectTapGestures(
-                            onTap = {
-                                if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onClick()
-                            }
-                        )
-                    }
-                    .pointerInput(mode) {
-                        detectDragGestures(
-                            onDragEnd = {
-                                carryX = 0f
-                                carryY = 0f
-                            }
-                        ) { change, dragAmount ->
-                            change.consume()
-                            carryX += dragAmount.x * 1.15f
-                            carryY += dragAmount.y * 1.15f
-                            val dx = carryX.roundToInt()
-                            val dy = carryY.roundToInt()
-                            if (dx != 0 || dy != 0) {
-                                carryX -= dx
-                                carryY -= dy
-                                onMove(dx, dy)
+                        // Intercept on Initial pass so parent verticalScroll never steals vertical mouse drags
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            down.consume()
+                            var totalTravel = 0f
+                            var carryX = 0f
+                            var carryY = 0f
+                            var dragged = false
+                            val downTime = down.uptimeMillis
+
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    change.consume()
+                                    if (!dragged && (change.uptimeMillis - downTime) < 320L) {
+                                        if (hapticsEnabled) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        }
+                                        onClick()
+                                    }
+                                    break
+                                }
+                                val delta = change.positionChange()
+                                change.consume()
+                                totalTravel += delta.getDistance()
+                                if (totalTravel >= touchSlop * 0.5f) {
+                                    dragged = true
+                                }
+                                // Smooth pointer gain (2.0x) so full TV screen is reachable in one swipe
+                                carryX += delta.x * 2.0f
+                                carryY += delta.y * 2.0f
+                                val dx = carryX.roundToInt()
+                                val dy = carryY.roundToInt()
+                                if (dx != 0 || dy != 0) {
+                                    carryX -= dx
+                                    carryY -= dy
+                                    onMove(dx, dy)
+                                }
                             }
                         }
                     },
@@ -345,8 +365,8 @@ fun TouchpadCard(
                     Text(
                         when (mode) {
                             TransportMode.IR_BLASTER -> "IR mode: Tap Toggle below & use D-Pad"
-                            TransportMode.BLUETOOTH_HID -> "Drag to move pointer • Tap to click"
-                            TransportMode.WIFI_ADB -> "Drag to move pointer • Tap to click"
+                            TransportMode.BLUETOOTH_HID -> "Slide anywhere to move • Tap to click"
+                            TransportMode.WIFI_ADB -> "Slide anywhere to move • Tap to click"
                         },
                         fontSize = 12.sp,
                         fontFamily = tokens.fontFamily,
@@ -358,19 +378,19 @@ fun TouchpadCard(
             Spacer(Modifier.height(8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 OutlinedButton(
                     onClick = onClick,
-                    modifier = Modifier.weight(1.4f),
+                    modifier = Modifier.weight(1.1f),
                     shape = RoundedCornerShape(14.dp)
                 ) {
-                    Text("Click", fontFamily = tokens.fontFamily)
+                    Text("Click", fontSize = 12.sp, fontFamily = tokens.fontFamily)
                 }
                 if (mode == TransportMode.IR_BLASTER) {
                     OutlinedButton(
                         onClick = onIrMouseToggle,
-                        modifier = Modifier.weight(1.6f),
+                        modifier = Modifier.weight(1.7f),
                         shape = RoundedCornerShape(14.dp)
                     ) {
                         Icon(Icons.Default.Mouse, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -379,15 +399,22 @@ fun TouchpadCard(
                     }
                 } else {
                     OutlinedButton(
+                        onClick = onRightClick,
+                        modifier = Modifier.weight(1.1f),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text("Back", fontSize = 12.sp, fontFamily = tokens.fontFamily)
+                    }
+                    OutlinedButton(
                         onClick = { onScroll(1) },
-                        modifier = Modifier.weight(0.8f),
+                        modifier = Modifier.weight(0.75f),
                         shape = RoundedCornerShape(14.dp)
                     ) {
                         Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Scroll Up")
                     }
                     OutlinedButton(
                         onClick = { onScroll(-1) },
-                        modifier = Modifier.weight(0.8f),
+                        modifier = Modifier.weight(0.75f),
                         shape = RoundedCornerShape(14.dp)
                     ) {
                         Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Scroll Down")
