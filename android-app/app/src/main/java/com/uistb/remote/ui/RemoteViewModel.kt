@@ -10,10 +10,13 @@ import com.uistb.remote.adb.DiscoveredBox
 import com.uistb.remote.adb.LanScanner
 import com.uistb.remote.bt.BluetoothHidController
 import com.uistb.remote.bt.BtConnectionStatus
+import com.uistb.remote.haptic.HapticManager
 import com.uistb.remote.ir.IrBlasterController
 import com.uistb.remote.ir.NecIrEncoder
 import com.uistb.remote.model.AppearanceMode
 import com.uistb.remote.model.AppSettings
+import com.uistb.remote.model.ButtonShapeStyle
+import com.uistb.remote.model.HapticStrength
 import com.uistb.remote.model.RemoteButton
 import com.uistb.remote.model.ThemeStyle
 import com.uistb.remote.model.UiStbButtons
@@ -72,6 +75,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     private val prefs = application.getSharedPreferences("caro_remote_prefs", Context.MODE_PRIVATE)
     private val irController = IrBlasterController(application)
     private val adbClient = AdbTcpClient()
+    private val hapticManager = HapticManager(application)
     val bluetoothController = BluetoothHidController(application)
 
     val btStatus: StateFlow<BtConnectionStatus> = bluetoothController.status
@@ -104,17 +108,25 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     private fun loadSettings(): AppSettings {
         val styleName = prefs.getString("theme_style", ThemeStyle.LIQUID_GLASS.name)
         val appearanceName = prefs.getString("appearance_mode", AppearanceMode.DARK.name)
+        val hapticName = prefs.getString("haptic_strength", HapticStrength.CRISP_CLICK.name)
+        val shapeName = prefs.getString("button_shape", ButtonShapeStyle.ROUNDED.name)
         return AppSettings(
             themeStyle = runCatching { ThemeStyle.valueOf(styleName!!) }.getOrDefault(ThemeStyle.LIQUID_GLASS),
             appearanceMode = runCatching { AppearanceMode.valueOf(appearanceName!!) }.getOrDefault(AppearanceMode.DARK),
             accentColorArgb = prefs.getLong("accent_argb", 0xFF38BDF8),
             amoledBlack = prefs.getBoolean("amoled_black", false),
+            glassIntensity = prefs.getFloat("glass_intensity", 1.0f),
+            buttonShapeStyle = runCatching { ButtonShapeStyle.valueOf(shapeName!!) }.getOrDefault(ButtonShapeStyle.ROUNDED),
             highRefreshRate120Fps = prefs.getBoolean("high_refresh_120fps", true),
             hapticsEnabled = prefs.getBoolean("haptics_enabled", true),
+            touchpadHapticsEnabled = prefs.getBoolean("touchpad_haptics_enabled", false),
+            hapticStrength = runCatching { HapticStrength.valueOf(hapticName!!) }.getOrDefault(HapticStrength.CRISP_CLICK),
             keepScreenOn = prefs.getBoolean("keep_screen_on", true),
             repeatDelayMs = prefs.getLong("repeat_delay_ms", 130L),
             repeatPeriodMs = prefs.getLong("repeat_period_ms", 120L),
             touchpadSensitivity = prefs.getFloat("touchpad_sensitivity", 2.0f),
+            scrollSpeed = prefs.getFloat("scroll_speed", 1.4f),
+            naturalScrolling = prefs.getBoolean("natural_scrolling", true),
             host = prefs.getString("host", "192.168.254.10") ?: "192.168.254.10",
             port = prefs.getInt("port", 5555)
         )
@@ -127,16 +139,47 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             .putString("appearance_mode", updated.appearanceMode.name)
             .putLong("accent_argb", updated.accentColorArgb)
             .putBoolean("amoled_black", updated.amoledBlack)
+            .putFloat("glass_intensity", updated.glassIntensity)
+            .putString("button_shape", updated.buttonShapeStyle.name)
             .putBoolean("high_refresh_120fps", updated.highRefreshRate120Fps)
             .putBoolean("haptics_enabled", updated.hapticsEnabled)
+            .putBoolean("touchpad_haptics_enabled", updated.touchpadHapticsEnabled)
+            .putString("haptic_strength", updated.hapticStrength.name)
             .putBoolean("keep_screen_on", updated.keepScreenOn)
             .putLong("repeat_delay_ms", updated.repeatDelayMs)
             .putLong("repeat_period_ms", updated.repeatPeriodMs)
             .putFloat("touchpad_sensitivity", updated.touchpadSensitivity)
+            .putFloat("scroll_speed", updated.scrollSpeed)
+            .putBoolean("natural_scrolling", updated.naturalScrolling)
             .putString("host", updated.host)
             .putInt("port", updated.port)
             .apply()
         _uiState.update { it.copy(settings = updated) }
+    }
+
+    fun resetSettings() {
+        val currentHost = _uiState.value.settings.host
+        val currentPort = _uiState.value.settings.port
+        updateSettings { AppSettings(host = currentHost, port = currentPort) }
+        showNotice(
+            title = "Settings Reset",
+            message = "All themes, touchpad, and haptic preferences were restored to defaults (your box IP was kept).",
+            isError = false
+        )
+    }
+
+    fun performButtonHaptic() {
+        val s = _uiState.value.settings
+        if (s.hapticsEnabled) {
+            hapticManager.performTap(s.hapticStrength)
+        }
+    }
+
+    fun performTouchpadTapHaptic() {
+        val s = _uiState.value.settings
+        if (s.touchpadHapticsEnabled) {
+            hapticManager.performTap(s.hapticStrength)
+        }
     }
 
     fun setMode(mode: TransportMode) {
@@ -323,11 +366,13 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun press(button: RemoteButton) {
+        performButtonHaptic()
         viewModelScope.launch { sendOnce(button) }
     }
 
     fun startHold(button: RemoteButton) {
         stopHold()
+        performButtonHaptic()
         holdJob = viewModelScope.launch {
             sendOnce(button)
             if (!button.repeatable || _uiState.value.activeNotice != null) return@launch
@@ -387,7 +432,8 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun sendMouseClick() {
-        viewModelScope.launch {
+        performTouchpadTapHaptic()
+        viewModelScope.launch(Dispatchers.IO) {
             when (_uiState.value.mode) {
                 TransportMode.WIFI_ADB -> {
                     if (ensureAdbConnected()) {
@@ -407,14 +453,18 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun sendMouseScroll(delta: Int) {
-        viewModelScope.launch {
+        if (delta == 0) return
+        val signed = if (_uiState.value.settings.naturalScrolling) delta else -delta
+        viewModelScope.launch(Dispatchers.IO) {
             when (_uiState.value.mode) {
                 TransportMode.WIFI_ADB -> {
-                    if (ensureAdbConnected()) adbClient.sendMouseScroll(delta)
+                    if (ensureAdbConnected()) adbClient.sendMouseScroll(signed)
                 }
-                TransportMode.BLUETOOTH_HID -> bluetoothController.sendMouseReport(0, 0, 0, delta)
+                TransportMode.BLUETOOTH_HID -> {
+                    bluetoothController.sendMouseReport(0, 0, 0, signed)
+                }
                 TransportMode.IR_BLASTER -> {
-                    sendOnce(if (delta > 0) UiStbButtons.UP else UiStbButtons.DOWN)
+                    sendOnce(if (signed > 0) UiStbButtons.UP else UiStbButtons.DOWN)
                 }
             }
         }

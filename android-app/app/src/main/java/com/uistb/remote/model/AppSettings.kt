@@ -13,6 +13,18 @@ enum class AppearanceMode(val displayName: String) {
     LIGHT("Light")
 }
 
+enum class HapticStrength(val displayName: String) {
+    LIGHT_TICK("Tick"),
+    CRISP_CLICK("Crisp"),
+    STRONG("Strong")
+}
+
+enum class ButtonShapeStyle(val displayName: String, val cornerDp: Int) {
+    SHARP("Sharp", 10),
+    ROUNDED("Rounded", 20),
+    PILL("Pill", 32)
+}
+
 data class AccentPreset(
     val name: String,
     val argb: Long
@@ -36,12 +48,18 @@ data class AppSettings(
     val appearanceMode: AppearanceMode = AppearanceMode.DARK,
     val accentColorArgb: Long = 0xFF38BDF8,
     val amoledBlack: Boolean = false,
+    val glassIntensity: Float = 1.0f,
+    val buttonShapeStyle: ButtonShapeStyle = ButtonShapeStyle.ROUNDED,
     val highRefreshRate120Fps: Boolean = true,
     val hapticsEnabled: Boolean = true,
+    val touchpadHapticsEnabled: Boolean = false,
+    val hapticStrength: HapticStrength = HapticStrength.CRISP_CLICK,
     val keepScreenOn: Boolean = true,
     val repeatDelayMs: Long = 130L,
     val repeatPeriodMs: Long = 120L,
     val touchpadSensitivity: Float = 2.0f,
+    val scrollSpeed: Float = 1.4f,
+    val naturalScrolling: Boolean = true,
     val host: String = "192.168.254.10",
     val port: Int = 5555
 )

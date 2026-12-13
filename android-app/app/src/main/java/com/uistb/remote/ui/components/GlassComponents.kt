@@ -65,11 +65,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -217,7 +215,6 @@ fun SpringHoldButton(
     content: @Composable BoxScope.() -> Unit
 ) {
     val tokens = LocalRemoteVisualTokens.current
-    val haptics = LocalHapticFeedback.current
     val resolvedShape = shape ?: RoundedCornerShape(tokens.buttonCornerRadius)
     var pressed by remember { mutableStateOf(false) }
 
@@ -256,13 +253,10 @@ fun SpringHoldButton(
                 brush = Brush.linearGradient(listOf(borderColor, tokens.rimDark)),
                 shape = resolvedShape
             )
-            .pointerInput(Unit) {
+            .pointerInput(hapticsEnabled) {
                 detectTapGestures(
                     onPress = {
                         pressed = true
-                        if (hapticsEnabled) {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        }
                         onPressStart()
                         tryAwaitRelease()
                         pressed = false
@@ -280,6 +274,7 @@ fun TouchpadCard(
     mode: TransportMode,
     size: Dp,
     sensitivity: Float,
+    scrollSpeed: Float,
     hapticsEnabled: Boolean,
     onMove: (Int, Int) -> Unit,
     onDragEnd: () -> Unit,
@@ -290,7 +285,6 @@ fun TouchpadCard(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalRemoteVisualTokens.current
-    val haptics = LocalHapticFeedback.current
     val touchSlop = LocalViewConfiguration.current.touchSlop
 
     ThemedPanel(
@@ -298,89 +292,173 @@ fun TouchpadCard(
         elevated = true
     ) {
         Column(modifier = Modifier.fillMaxSize().padding(10.dp)) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(
-                        if (tokens.isDark) Color(0x22000000) else Color(0x14000000)
-                    )
-                    .border(
-                        width = 0.75.dp,
-                        color = tokens.rimLight.copy(alpha = 0.45f),
-                        shape = RoundedCornerShape(18.dp)
-                    )
-                    .pointerInput(mode, sensitivity) {
-                        // Intercept on Initial pass so parent verticalScroll never steals vertical mouse drags
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                            down.consume()
-                            var totalTravel = 0f
-                            var carryX = 0f
-                            var carryY = 0f
-                            var dragged = false
-                            val downTime = down.uptimeMillis
+            Row(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // Main trackpad surface (1-finger move/tap, 2-finger vertical scroll)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(
+                            if (tokens.isDark) Color(0x22000000) else Color(0x14000000)
+                        )
+                        .border(
+                            width = 0.75.dp,
+                            color = tokens.rimLight.copy(alpha = 0.45f),
+                            shape = RoundedCornerShape(18.dp)
+                        )
+                        .pointerInput(mode, sensitivity, scrollSpeed) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                down.consume()
+                                var totalTravel = 0f
+                                var carryX = 0f
+                                var carryY = 0f
+                                var scrollCarry = 0f
+                                var dragged = false
+                                var usedMultiTouch = false
+                                val downTime = down.uptimeMillis
 
-                            while (true) {
-                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) {
-                                    change.consume()
-                                    carryX = 0f
-                                    carryY = 0f
-                                    onDragEnd()
-                                    if (!dragged && (change.uptimeMillis - downTime) < 320L) {
-                                        if (hapticsEnabled) {
-                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val pressed = event.changes.filter { it.pressed }
+                                    if (pressed.isEmpty()) {
+                                        event.changes.forEach { it.consume() }
+                                        carryX = 0f
+                                        carryY = 0f
+                                        scrollCarry = 0f
+                                        onDragEnd()
+                                        if (!dragged && !usedMultiTouch && (event.changes.firstOrNull()?.uptimeMillis?.minus(downTime) ?: 999L) < 320L) {
+                                            onClick()
                                         }
-                                        onClick()
+                                        break
                                     }
-                                    break
-                                }
-                                val delta = change.positionChange()
-                                change.consume()
-                                val dist = delta.getDistance()
-                                totalTravel += dist
-                                if (totalTravel >= touchSlop * 0.45f) {
-                                    dragged = true
-                                }
-                                // Non-linear acceleration curve: precise at low speed, swift across 720p/1080p TVs
-                                val gain = sensitivity * (1.0f + (dist / 10f).coerceAtMost(2.2f))
-                                carryX += delta.x * gain
-                                carryY += delta.y * gain
-                                val dx = carryX.roundToInt()
-                                val dy = carryY.roundToInt()
-                                if (dx != 0 || dy != 0) {
-                                    carryX -= dx
-                                    carryY -= dy
-                                    onMove(dx, dy)
+
+                                    if (pressed.size >= 2) {
+                                        usedMultiTouch = true
+                                        dragged = true
+                                        val avgDy = pressed.map { it.positionChange().y }.average().toFloat()
+                                        pressed.forEach { it.consume() }
+                                        scrollCarry += (avgDy * scrollSpeed) / 26f
+                                        val ticks = scrollCarry.toInt()
+                                        if (ticks != 0) {
+                                            scrollCarry -= ticks
+                                            onScroll(ticks)
+                                        }
+                                    } else {
+                                        val change = pressed.first()
+                                        val delta = change.positionChange()
+                                        change.consume()
+                                        val dist = delta.getDistance()
+                                        totalTravel += dist
+                                        if (totalTravel >= touchSlop * 0.45f) {
+                                            dragged = true
+                                        }
+                                        if (!usedMultiTouch) {
+                                            val gain = sensitivity * (1.0f + (dist / 10f).coerceAtMost(2.2f))
+                                            carryX += delta.x * gain
+                                            carryY += delta.y * gain
+                                            val dx = carryX.roundToInt()
+                                            val dy = carryY.roundToInt()
+                                            if (dx != 0 || dy != 0) {
+                                                carryX -= dx
+                                                carryY -= dy
+                                                onMove(dx, dy)
+                                            }
+                                        }
+                                    }
                                 }
                             }
-                        }
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        Icons.Default.TouchApp,
-                        contentDescription = null,
-                        tint = tokens.accent,
-                        modifier = Modifier.size(30.dp)
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        when (mode) {
-                            TransportMode.IR_BLASTER -> "IR mode: Tap IR Mouse (0x47) below & use D-Pad"
-                            TransportMode.BLUETOOTH_HID -> "Slide to move • Tap to click\n(Some Android 7 boxes ignore BT mouse — use Wi-Fi ADB if cursor doesn't move)"
-                            TransportMode.WIFI_ADB -> "Slide anywhere to move • Tap to click"
                         },
-                        fontSize = 11.sp,
-                        lineHeight = 15.sp,
-                        fontFamily = tokens.fontFamily,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 12.dp)
-                    )
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            Icons.Default.TouchApp,
+                            contentDescription = null,
+                            tint = tokens.accent,
+                            modifier = Modifier.size(28.dp)
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            when (mode) {
+                                TransportMode.IR_BLASTER -> "IR mode: Tap IR Mouse (0x47) below & use D-Pad"
+                                TransportMode.BLUETOOTH_HID -> "1 finger move/tap • 2 fingers or right bar to scroll\n(If Android 7 box ignores BT mouse, use Wi-Fi ADB)"
+                                TransportMode.WIFI_ADB -> "1 finger move/tap • 2 fingers or right bar to scroll"
+                            },
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp,
+                            fontFamily = tokens.fontFamily,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 10.dp)
+                        )
+                    }
+                }
+
+                // Dedicated one-thumb vertical scroll strip along the right edge
+                if (mode != TransportMode.IR_BLASTER) {
+                    Column(
+                        modifier = Modifier
+                            .width(36.dp)
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(tokens.accent.copy(alpha = 0.12f))
+                            .border(
+                                width = 0.75.dp,
+                                color = tokens.accent.copy(alpha = 0.45f),
+                                shape = RoundedCornerShape(16.dp)
+                            )
+                            .pointerInput(mode, scrollSpeed) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                    down.consume()
+                                    var scrollCarry = 0f
+                                    while (true) {
+                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!change.pressed) {
+                                            change.consume()
+                                            scrollCarry = 0f
+                                            break
+                                        }
+                                        val dy = change.positionChange().y
+                                        change.consume()
+                                        scrollCarry += (dy * scrollSpeed) / 24f
+                                        val ticks = scrollCarry.toInt()
+                                        if (ticks != 0) {
+                                            scrollCarry -= ticks
+                                            onScroll(ticks)
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Icon(
+                            Icons.Default.KeyboardArrowUp,
+                            contentDescription = "Scroll Up",
+                            tint = tokens.accent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            "S\nC\nR\nL",
+                            fontSize = 8.sp,
+                            lineHeight = 9.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = tokens.accent
+                        )
+                        Icon(
+                            Icons.Default.KeyboardArrowDown,
+                            contentDescription = "Scroll Down",
+                            tint = tokens.accent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
 

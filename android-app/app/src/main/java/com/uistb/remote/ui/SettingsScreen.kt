@@ -53,6 +53,8 @@ import androidx.compose.ui.unit.sp
 import com.uistb.remote.BuildConfig
 import com.uistb.remote.model.AccentPresets
 import com.uistb.remote.model.AppearanceMode
+import com.uistb.remote.model.ButtonShapeStyle
+import com.uistb.remote.model.HapticStrength
 import com.uistb.remote.model.ThemeStyle
 import com.uistb.remote.ui.components.ThemedPanel
 import com.uistb.remote.ui.theme.LocalRemoteVisualTokens
@@ -144,6 +146,31 @@ fun SettingsTab(
                     checked = settings.amoledBlack,
                     onCheckedChange = { v -> viewModel.updateSettings { it.copy(amoledBlack = v) } }
                 )
+
+                Text("Button Shape", fontWeight = FontWeight.Medium, fontFamily = tokens.fontFamily, fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ButtonShapeStyle.entries.forEach { shapeStyle ->
+                        FilterChip(
+                            selected = settings.buttonShapeStyle == shapeStyle,
+                            onClick = { viewModel.updateSettings { it.copy(buttonShapeStyle = shapeStyle) } },
+                            label = { Text(shapeStyle.displayName, fontFamily = tokens.fontFamily, fontSize = 12.sp) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                if (settings.themeStyle == ThemeStyle.LIQUID_GLASS) {
+                    Text(
+                        "Liquid Glass Opacity: ${(settings.glassIntensity * 100).roundToInt()}%",
+                        fontSize = 12.sp,
+                        fontFamily = tokens.fontFamily
+                    )
+                    Slider(
+                        value = settings.glassIntensity,
+                        onValueChange = { v -> viewModel.updateSettings { it.copy(glassIntensity = v) } },
+                        valueRange = 0.4f..1.6f
+                    )
+                }
             }
         }
 
@@ -236,22 +263,86 @@ fun SettingsTab(
             }
         }
 
-        // 4. Display, Haptics & Repeat Speed
+        // 4. Haptics, Touchpad & Performance
         ThemedPanel(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Performance & Controls", fontWeight = FontWeight.Bold, fontFamily = tokens.fontFamily, fontSize = 15.sp)
+                Text("Haptics & Touchpad", fontWeight = FontWeight.Bold, fontFamily = tokens.fontFamily, fontSize = 15.sp)
+
+                SettingToggleRow(
+                    title = "Button Haptics",
+                    subtitle = "Crisp hardware click on button taps (never while scrolling)",
+                    checked = settings.hapticsEnabled,
+                    onCheckedChange = { v ->
+                        viewModel.updateSettings { it.copy(hapticsEnabled = v) }
+                        if (v) viewModel.performButtonHaptic()
+                    }
+                )
+                SettingToggleRow(
+                    title = "Touchpad Tap Haptics",
+                    subtitle = "Click feedback only when tapping touchpad (never while sliding/scrolling)",
+                    checked = settings.touchpadHapticsEnabled,
+                    onCheckedChange = { v ->
+                        viewModel.updateSettings { it.copy(touchpadHapticsEnabled = v) }
+                        if (v) viewModel.performTouchpadTapHaptic()
+                    }
+                )
+
+                Text("Haptic Feel", fontWeight = FontWeight.Medium, fontFamily = tokens.fontFamily, fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HapticStrength.entries.forEach { strength ->
+                        FilterChip(
+                            selected = settings.hapticStrength == strength,
+                            onClick = {
+                                viewModel.updateSettings { it.copy(hapticStrength = strength) }
+                                viewModel.performButtonHaptic()
+                            },
+                            label = { Text(strength.displayName, fontFamily = tokens.fontFamily, fontSize = 12.sp) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                Text(
+                    "Touchpad Sensitivity: %.1fx".format(settings.touchpadSensitivity),
+                    fontSize = 12.sp,
+                    fontFamily = tokens.fontFamily
+                )
+                Slider(
+                    value = settings.touchpadSensitivity,
+                    onValueChange = { v -> viewModel.updateSettings { it.copy(touchpadSensitivity = v) } },
+                    valueRange = 0.8f..4.0f
+                )
+
+                Text(
+                    "Touchpad Scroll Speed: %.1fx".format(settings.scrollSpeed),
+                    fontSize = 12.sp,
+                    fontFamily = tokens.fontFamily
+                )
+                Slider(
+                    value = settings.scrollSpeed,
+                    onValueChange = { v -> viewModel.updateSettings { it.copy(scrollSpeed = v) } },
+                    valueRange = 0.5f..3.0f
+                )
+
+                SettingToggleRow(
+                    title = "Natural Scrolling",
+                    subtitle = "Content follows finger direction (turn off for classic mouse wheel)",
+                    checked = settings.naturalScrolling,
+                    onCheckedChange = { v -> viewModel.updateSettings { it.copy(naturalScrolling = v) } }
+                )
+            }
+        }
+
+        // 5. Display & Repeat Speed
+        ThemedPanel(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Display & Repeat Speed", fontWeight = FontWeight.Bold, fontFamily = tokens.fontFamily, fontSize = 15.sp)
 
                 SettingToggleRow(
                     title = "Maximize 120 FPS Animations",
                     subtitle = "Requests highest display refresh rate (90/120 Hz if supported)",
                     checked = settings.highRefreshRate120Fps,
                     onCheckedChange = { v -> viewModel.updateSettings { it.copy(highRefreshRate120Fps = v) } }
-                )
-                SettingToggleRow(
-                    title = "Haptic Vibration",
-                    subtitle = "Tactile click on button presses",
-                    checked = settings.hapticsEnabled,
-                    onCheckedChange = { v -> viewModel.updateSettings { it.copy(hapticsEnabled = v) } }
                 )
                 SettingToggleRow(
                     title = "Keep Screen Awake",
@@ -283,16 +374,13 @@ fun SettingsTab(
                     valueRange = 50f..300f
                 )
 
-                Text(
-                    "Touchpad Sensitivity: %.1fx".format(settings.touchpadSensitivity),
-                    fontSize = 12.sp,
-                    fontFamily = tokens.fontFamily
-                )
-                Slider(
-                    value = settings.touchpadSensitivity,
-                    onValueChange = { v -> viewModel.updateSettings { it.copy(touchpadSensitivity = v) } },
-                    valueRange = 0.8f..4.0f
-                )
+                OutlinedButton(
+                    onClick = { viewModel.resetSettings() },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text("Reset All Settings to Default", fontSize = 12.sp)
+                }
             }
         }
 

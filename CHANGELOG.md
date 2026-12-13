@@ -1,0 +1,34 @@
+# Changelog
+
+All notable changes to **CARO TV Remote** (*Initiated by Shivam*) are documented in this file.
+
+## [v1.1.0] — 2026-12-13
+
+### Added
+- **Bluetooth HID Remote Mode (Android 9+):** Emulates a composite Bluetooth Keyboard + Consumer Media Remote + Mouse so you can control CARO TV boxes without Wi-Fi or USB debugging. Includes a redesigned scrollable paired-device picker prioritizing `UiSTB` / `CARO` boxes.
+- **Zero-Fork Binary Wi-Fi ADB Stream:** Upgraded `AdbTcpClient` to open a persistent `shell:cat > /dev/input/event0` stream with strict `OKAY` flow control—cutting latency from ~1.58 s to near-instant and eliminating cursor drift/lag.
+- **Auto-Scan Wi-Fi Discovery:** Added a parallel `/24` LAN scanner (`LanScanner`) in the Wi-Fi ADB dialog to automatically discover CARO TV boxes on port `5555` even when their DHCP IP changes.
+- **Interactive Touchpad with Two-Finger & Edge Scroll:**
+  - Drag anywhere with 1 finger (with non-linear acceleration) and tap to click.
+  - Scroll smoothly in both **Wi-Fi ADB** (`REL_WHEEL`) and **Bluetooth HID** (HID Mouse Wheel) using **two-finger vertical drag** or the **right-edge Touch Scroll Strip**, plus quick Click / Back / Scroll buttons.
+- **Floating Keyboard Dialog:** Opens cleanly centered above the soft keyboard with `imePadding()` so typed text is always visible. Supports full typing in Wi-Fi ADB and Bluetooth HID, plus digits/symbols (`0-9`, `.`, `@`, `Tab`, `Del`, `Enter`) in IR mode.
+- **4 Theme Styles + Maximum Customizability:**
+  - **Liquid Glass** (Apple-inspired translucent panels, specular rim borders, animated blurred ambient orbs, adjustable glass opacity)
+  - **Nothing OS** (monochrome dot-matrix grid, monospace labels, hairline borders, signature accent dot)
+  - **Compact** (dense one-handed layout)
+  - **Classic** (Material 3)
+  - **System / Light / Dark + AMOLED Pure Black**, 8 accent presets + custom RGB/Hex sliders, **Button Shape** (`Sharp` / `Rounded` / `Pill`), and **Reset All Settings**.
+- **120 FPS High-Refresh Animations:** Requests the device's highest `Display.Mode` refresh rate (90/120 Hz on supported phones) alongside GPU-accelerated spring button animations.
+- **Premium Hardware Haptics (`HapticManager`):**
+  - Uses Android `Vibrator` / `VibrationEffect` (`EFFECT_TICK`, `EFFECT_CLICK`, `EFFECT_HEAVY_CLICK` on API 29+) so crisp haptics work even if system touch vibration is turned off.
+  - Separate toggles for **Button Haptics** and **Touchpad Tap Haptics** (haptics never fire while sliding or scrolling), plus selectable **Tick / Crisp / Strong** haptic feel.
+- **Actionable Error & Mode Pop-Up Dialogs:** Clear pop-up guidance with one-tap actions for connection errors, unsupported Android 7 Bluetooth HID vendor keys, and IR touchpad mode.
+- **Update Checker, Feedback & Attribution:** In-app GitHub Release update checker, GitHub Issue templates, and **Initiated by Shivam** credits in Settings, `README.md`, and `LICENSE`.
+- **Consistent Release APK Signing:** Added environment-driven release `signingConfig` in Gradle so all future releases (`v1.1.0`+) update seamlessly without package signature conflicts.
+
+## [v1.0.0] — 2026-12-13
+
+### Added
+- Initial **CARO TV Remote** release for `UiSTB-20F` (Amlogic `gxlx` / `p281`).
+- Complete hardware IR (`0x4040` NEC @ 38 kHz), Linux scancode, and Android keycode specification (`spec/`).
+- IR Blaster (`ConsumerIrManager`) + initial Wi-Fi ADB remote, Numpad & Apps tab, and searchable Hex Codes tab.
