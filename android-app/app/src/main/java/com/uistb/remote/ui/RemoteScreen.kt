@@ -459,11 +459,13 @@ private fun MainRemoteTab(state: RemoteUiState, viewModel: RemoteViewModel) {
                     onClick = { viewModel.sendMouseClick() },
                     onRightClick = { viewModel.press(UiStbButtons.BACK) },
                     onScroll = { delta -> viewModel.sendMouseScroll(delta) },
+                    onScrollHoldStart = { dir -> viewModel.startScrollHold(dir) },
+                    onScrollHoldEnd = { viewModel.stopScrollHold() },
                     onIrMouseToggle = { viewModel.press(UiStbButtons.MOUSE_TOGGLE) }
                 )
             } else {
                 ThemedPanel(
-                    shape = CircleShape,
+                    shape = tokens.dpadShape,
                     elevated = true,
                     modifier = Modifier.size(tokens.dpadSize)
                 ) {
@@ -474,7 +476,7 @@ private fun MainRemoteTab(state: RemoteUiState, viewModel: RemoteViewModel) {
                         DPadButton(UiStbButtons.RIGHT, Icons.AutoMirrored.Filled.KeyboardArrowRight, haptics, viewModel, Modifier.align(Alignment.CenterEnd))
 
                         SpringHoldButton(
-                            shape = CircleShape,
+                            shape = tokens.buttonShape,
                             containerColor = tokens.accent,
                             hapticsEnabled = haptics,
                             onPressStart = { viewModel.startHold(UiStbButtons.OK) },
@@ -692,7 +694,7 @@ private fun RemoteIconButton(
     val size = if (tokens.isCompact) 46.dp else 54.dp
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         SpringHoldButton(
-            shape = CircleShape,
+            shape = tokens.buttonShape,
             containerColor = containerColor,
             hapticsEnabled = hapticsEnabled,
             onPressStart = { viewModel.startHold(button) },
@@ -718,7 +720,7 @@ private fun DPadButton(
 ) {
     val tokens = LocalRemoteVisualTokens.current
     SpringHoldButton(
-        shape = CircleShape,
+        shape = tokens.buttonShape,
         containerColor = Color.Transparent,
         hapticsEnabled = hapticsEnabled,
         onPressStart = { viewModel.startHold(button) },
@@ -746,7 +748,7 @@ private fun RockerCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             SpringHoldButton(
-                shape = CircleShape,
+                shape = tokens.buttonShape,
                 hapticsEnabled = hapticsEnabled,
                 onPressStart = { viewModel.startHold(downButton) },
                 onPressEnd = { viewModel.stopHold() },
@@ -756,7 +758,7 @@ private fun RockerCard(
             }
             Text(title, fontWeight = FontWeight.SemiBold, fontFamily = tokens.fontFamily)
             SpringHoldButton(
-                shape = CircleShape,
+                shape = tokens.buttonShape,
                 hapticsEnabled = hapticsEnabled,
                 onPressStart = { viewModel.startHold(upButton) },
                 onPressEnd = { viewModel.stopHold() },
@@ -786,7 +788,7 @@ private fun ColorKey(
     Button(
         onClick = { viewModel.press(button) },
         colors = ButtonDefaults.buttonColors(containerColor = color),
-        shape = RoundedCornerShape(12.dp),
+        shape = tokens.buttonShape,
         modifier = modifier.height(if (tokens.isCompact) 28.dp else 34.dp),
         contentPadding = PaddingValues(0.dp)
     ) {

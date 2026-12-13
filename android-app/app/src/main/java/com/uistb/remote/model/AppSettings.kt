@@ -21,8 +21,13 @@ enum class HapticStrength(val displayName: String) {
 
 enum class ButtonShapeStyle(val displayName: String, val cornerDp: Int) {
     SHARP("Sharp", 10),
-    ROUNDED("Rounded", 20),
-    PILL("Pill", 32)
+    ROUNDED("Rounded", 18),
+    PILL("Pill", 50)
+}
+
+enum class ScrollMode(val displayName: String) {
+    MOUSE_WHEEL("Mouse Wheel"),
+    DPAD_STEP("Universal D-Pad")
 }
 
 data class AccentPreset(
@@ -54,11 +59,13 @@ data class AppSettings(
     val hapticsEnabled: Boolean = true,
     val touchpadHapticsEnabled: Boolean = false,
     val hapticStrength: HapticStrength = HapticStrength.CRISP_CLICK,
+    val usePredefinedLraHaptics: Boolean = false,
     val keepScreenOn: Boolean = true,
     val repeatDelayMs: Long = 130L,
     val repeatPeriodMs: Long = 120L,
     val touchpadSensitivity: Float = 2.0f,
     val scrollSpeed: Float = 1.4f,
+    val scrollMode: ScrollMode = ScrollMode.MOUSE_WHEEL,
     val naturalScrolling: Boolean = true,
     val host: String = "192.168.254.10",
     val port: Int = 5555

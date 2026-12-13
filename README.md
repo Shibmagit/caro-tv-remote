@@ -33,8 +33,8 @@
 - **3 Control Modes:** Fast binary Wi-Fi ADB (`<5 ms`, auto-scan LAN), Bluetooth HID Keyboard/Media/Mouse (Android 9+), and NEC 38 kHz IR Blaster (`0x4040`).
 - **Interactive Touchpad & Smooth Scrolling:**
   - **1-finger slide** with acceleration curve + **tap to click**.
-  - **2-finger vertical drag** anywhere on the pad OR **1-thumb drag on the right-edge Scroll Strip** to scroll up/down in both **Wi-Fi ADB** and **Bluetooth** modes.
-  - **Natural Scrolling**, **Touchpad Sensitivity (`0.8x–4.0x`)**, and **Scroll Speed (`0.5x–3.0x`)** sliders.
+  - **2-finger vertical drag** anywhere on the pad, **1-thumb drag on the right-edge Scroll Strip**, or **holdable Scroll Up/Down buttons** in both **Wi-Fi ADB** and **Bluetooth** modes.
+  - **Scroll Mode** (`Mouse Wheel` or `Universal D-Pad`), **Natural Scrolling**, **Touchpad Sensitivity (`0.8x–4.0x`)**, and **Scroll Speed (`0.5x–3.0x`)** sliders.
 - **Floating Keyboard Dialog:** Tap the keyboard icon in the top bar to open a centered typing dialog above your soft keyboard (full A–Z in Wi-Fi ADB & Bluetooth; digits & symbols `0-9`, `.`, `@`, `Tab`, `Enter` in IR mode).
 - **4 Themes & Deep Visual Customizability:**
   - **Liquid Glass** (Apple-inspired translucent panels, specular rims, animated blurred ambient orbs, adjustable glass opacity)
@@ -43,7 +43,7 @@
   - **Classic** (Material 3)
   - **System / Light / Dark + AMOLED Pure Black**, 8 accent presets + custom RGB/Hex picker, **Button Shape** (`Sharp` / `Rounded` / `Pill`), and **Maximize 120 FPS Animations**.
 - **Premium Hardware Haptics (`HapticManager`):**
-  - Crisp LRA click/tick feedback (`VibrationEffect`) on button taps — **never fires while scrolling**.
+  - Reliable hardware pulse (`USAGE_MEDIA` / `USAGE_GAME` `VibrationEffect`) + optional **LRA Predefined Effect Mode** and live **Test Vibration Now** button — **never fires while scrolling**.
   - Independent toggles for **Button Haptics** and **Touchpad Tap Haptics**, plus **Tick / Crisp / Strong** feel selector.
 - **Helpful Pop-Ups & In-App Updates:** Clear error/mode pop-up dialogs with 1-tap fix actions, **Check Updates** against GitHub Releases, and **Feedback** links.
 

@@ -281,6 +281,8 @@ fun TouchpadCard(
     onClick: () -> Unit,
     onRightClick: () -> Unit,
     onScroll: (Int) -> Unit,
+    onScrollHoldStart: (Int) -> Unit,
+    onScrollHoldEnd: () -> Unit,
     onIrMouseToggle: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -402,13 +404,13 @@ fun TouchpadCard(
                 if (mode != TransportMode.IR_BLASTER) {
                     Column(
                         modifier = Modifier
-                            .width(36.dp)
+                            .width(42.dp)
                             .fillMaxSize()
                             .clip(RoundedCornerShape(16.dp))
-                            .background(tokens.accent.copy(alpha = 0.12f))
+                            .background(tokens.accent.copy(alpha = 0.14f))
                             .border(
                                 width = 0.75.dp,
-                                color = tokens.accent.copy(alpha = 0.45f),
+                                color = tokens.accent.copy(alpha = 0.50f),
                                 shape = RoundedCornerShape(16.dp)
                             )
                             .pointerInput(mode, scrollSpeed) {
@@ -422,11 +424,12 @@ fun TouchpadCard(
                                         if (!change.pressed) {
                                             change.consume()
                                             scrollCarry = 0f
+                                            onDragEnd()
                                             break
                                         }
                                         val dy = change.positionChange().y
                                         change.consume()
-                                        scrollCarry += (dy * scrollSpeed) / 24f
+                                        scrollCarry += (dy * scrollSpeed) / 18f
                                         val ticks = scrollCarry.toInt()
                                         if (ticks != 0) {
                                             scrollCarry -= ticks
@@ -465,20 +468,21 @@ fun TouchpadCard(
             Spacer(Modifier.height(8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 OutlinedButton(
                     onClick = onClick,
-                    modifier = Modifier.weight(1.1f),
-                    shape = RoundedCornerShape(14.dp)
+                    modifier = Modifier.weight(1.1f).height(42.dp),
+                    shape = tokens.buttonShape
                 ) {
                     Text("Click", fontSize = 12.sp, fontFamily = tokens.fontFamily)
                 }
                 if (mode == TransportMode.IR_BLASTER) {
                     OutlinedButton(
                         onClick = onIrMouseToggle,
-                        modifier = Modifier.weight(1.7f),
-                        shape = RoundedCornerShape(14.dp)
+                        modifier = Modifier.weight(1.7f).height(42.dp),
+                        shape = tokens.buttonShape
                     ) {
                         Icon(Icons.Default.Mouse, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
@@ -487,22 +491,26 @@ fun TouchpadCard(
                 } else {
                     OutlinedButton(
                         onClick = onRightClick,
-                        modifier = Modifier.weight(1.1f),
-                        shape = RoundedCornerShape(14.dp)
+                        modifier = Modifier.weight(1.1f).height(42.dp),
+                        shape = tokens.buttonShape
                     ) {
                         Text("Back", fontSize = 12.sp, fontFamily = tokens.fontFamily)
                     }
-                    OutlinedButton(
-                        onClick = { onScroll(1) },
-                        modifier = Modifier.weight(0.75f),
-                        shape = RoundedCornerShape(14.dp)
+                    SpringHoldButton(
+                        shape = tokens.buttonShape,
+                        hapticsEnabled = hapticsEnabled,
+                        onPressStart = { onScrollHoldStart(1) },
+                        onPressEnd = onScrollHoldEnd,
+                        modifier = Modifier.weight(0.75f).height(42.dp)
                     ) {
                         Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Scroll Up")
                     }
-                    OutlinedButton(
-                        onClick = { onScroll(-1) },
-                        modifier = Modifier.weight(0.75f),
-                        shape = RoundedCornerShape(14.dp)
+                    SpringHoldButton(
+                        shape = tokens.buttonShape,
+                        hapticsEnabled = hapticsEnabled,
+                        onPressStart = { onScrollHoldStart(-1) },
+                        onPressEnd = onScrollHoldEnd,
+                        modifier = Modifier.weight(0.75f).height(42.dp)
                     ) {
                         Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Scroll Down")
                     }

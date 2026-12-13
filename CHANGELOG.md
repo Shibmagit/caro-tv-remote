@@ -8,9 +8,10 @@ All notable changes to **CARO TV Remote** (*Initiated by Shivam*) are documented
 - **Bluetooth HID Remote Mode (Android 9+):** Emulates a composite Bluetooth Keyboard + Consumer Media Remote + Mouse so you can control CARO TV boxes without Wi-Fi or USB debugging. Includes a redesigned scrollable paired-device picker prioritizing `UiSTB` / `CARO` boxes.
 - **Zero-Fork Binary Wi-Fi ADB Stream:** Upgraded `AdbTcpClient` to open a persistent `shell:cat > /dev/input/event0` stream with strict `OKAY` flow control—cutting latency from ~1.58 s to near-instant and eliminating cursor drift/lag.
 - **Auto-Scan Wi-Fi Discovery:** Added a parallel `/24` LAN scanner (`LanScanner`) in the Wi-Fi ADB dialog to automatically discover CARO TV boxes on port `5555` even when their DHCP IP changes.
-- **Interactive Touchpad with Two-Finger & Edge Scroll:**
+- **Interactive Touchpad with Smooth Coalesced Two-Finger & Edge Scroll:**
   - Drag anywhere with 1 finger (with non-linear acceleration) and tap to click.
-  - Scroll smoothly in both **Wi-Fi ADB** (`REL_WHEEL`) and **Bluetooth HID** (HID Mouse Wheel) using **two-finger vertical drag** or the **right-edge Touch Scroll Strip**, plus quick Click / Back / Scroll buttons.
+  - Scroll smoothly in both **Wi-Fi ADB** (`REL_WHEEL`) and **Bluetooth HID** (HID Mouse Wheel) using **two-finger vertical drag**, the **right-edge Touch Scroll Strip**, or **holdable Scroll Up/Down buttons**.
+  - Added **Touchpad Scroll Mode** (**Mouse Wheel** vs **Universal D-Pad** for Android TV launchers/apps that ignore wheel events).
 - **Floating Keyboard Dialog:** Opens cleanly centered above the soft keyboard with `imePadding()` so typed text is always visible. Supports full typing in Wi-Fi ADB and Bluetooth HID, plus digits/symbols (`0-9`, `.`, `@`, `Tab`, `Del`, `Enter`) in IR mode.
 - **4 Theme Styles + Maximum Customizability:**
   - **Liquid Glass** (Apple-inspired translucent panels, specular rim borders, animated blurred ambient orbs, adjustable glass opacity)
@@ -20,7 +21,7 @@ All notable changes to **CARO TV Remote** (*Initiated by Shivam*) are documented
   - **System / Light / Dark + AMOLED Pure Black**, 8 accent presets + custom RGB/Hex sliders, **Button Shape** (`Sharp` / `Rounded` / `Pill`), and **Reset All Settings**.
 - **120 FPS High-Refresh Animations:** Requests the device's highest `Display.Mode` refresh rate (90/120 Hz on supported phones) alongside GPU-accelerated spring button animations.
 - **Premium Hardware Haptics (`HapticManager`):**
-  - Uses Android `Vibrator` / `VibrationEffect` (`EFFECT_TICK`, `EFFECT_CLICK`, `EFFECT_HEAVY_CLICK` on API 29+) so crisp haptics work even if system touch vibration is turned off.
+  - Uses Android `Vibrator` / `VibrationEffect` with `USAGE_MEDIA` / `USAGE_GAME` attributes so crisp haptics work reliably across both ERM and LRA motors even if system touch vibration is turned off, plus a live **Test Vibration Now** button and optional **LRA Predefined Effect Mode** toggle.
   - Separate toggles for **Button Haptics** and **Touchpad Tap Haptics** (haptics never fire while sliding or scrolling), plus selectable **Tick / Crisp / Strong** haptic feel.
 - **Actionable Error & Mode Pop-Up Dialogs:** Clear pop-up guidance with one-tap actions for connection errors, unsupported Android 7 Bluetooth HID vendor keys, and IR touchpad mode.
 - **Update Checker, Feedback & Attribution:** In-app GitHub Release update checker, GitHub Issue templates, and **Initiated by Shivam** credits in Settings, `README.md`, and `LICENSE`.

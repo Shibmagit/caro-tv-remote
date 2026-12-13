@@ -18,6 +18,7 @@ import com.uistb.remote.model.AppSettings
 import com.uistb.remote.model.ButtonShapeStyle
 import com.uistb.remote.model.HapticStrength
 import com.uistb.remote.model.RemoteButton
+import com.uistb.remote.model.ScrollMode
 import com.uistb.remote.model.ThemeStyle
 import com.uistb.remote.model.UiStbButtons
 import com.uistb.remote.update.ReleaseInfo
@@ -102,14 +103,18 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
 
     private var holdJob: Job? = null
     private var mouseFlushJob: Job? = null
+    private var scrollFlushJob: Job? = null
+    private var scrollHoldJob: Job? = null
     private val pendingMouseDx = AtomicInteger(0)
     private val pendingMouseDy = AtomicInteger(0)
+    private val pendingScroll = AtomicInteger(0)
 
     private fun loadSettings(): AppSettings {
         val styleName = prefs.getString("theme_style", ThemeStyle.LIQUID_GLASS.name)
         val appearanceName = prefs.getString("appearance_mode", AppearanceMode.DARK.name)
         val hapticName = prefs.getString("haptic_strength", HapticStrength.CRISP_CLICK.name)
         val shapeName = prefs.getString("button_shape", ButtonShapeStyle.ROUNDED.name)
+        val scrollModeName = prefs.getString("scroll_mode", ScrollMode.MOUSE_WHEEL.name)
         return AppSettings(
             themeStyle = runCatching { ThemeStyle.valueOf(styleName!!) }.getOrDefault(ThemeStyle.LIQUID_GLASS),
             appearanceMode = runCatching { AppearanceMode.valueOf(appearanceName!!) }.getOrDefault(AppearanceMode.DARK),
@@ -121,11 +126,13 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             hapticsEnabled = prefs.getBoolean("haptics_enabled", true),
             touchpadHapticsEnabled = prefs.getBoolean("touchpad_haptics_enabled", false),
             hapticStrength = runCatching { HapticStrength.valueOf(hapticName!!) }.getOrDefault(HapticStrength.CRISP_CLICK),
+            usePredefinedLraHaptics = prefs.getBoolean("use_predefined_lra", false),
             keepScreenOn = prefs.getBoolean("keep_screen_on", true),
             repeatDelayMs = prefs.getLong("repeat_delay_ms", 130L),
             repeatPeriodMs = prefs.getLong("repeat_period_ms", 120L),
             touchpadSensitivity = prefs.getFloat("touchpad_sensitivity", 2.0f),
             scrollSpeed = prefs.getFloat("scroll_speed", 1.4f),
+            scrollMode = runCatching { ScrollMode.valueOf(scrollModeName!!) }.getOrDefault(ScrollMode.MOUSE_WHEEL),
             naturalScrolling = prefs.getBoolean("natural_scrolling", true),
             host = prefs.getString("host", "192.168.254.10") ?: "192.168.254.10",
             port = prefs.getInt("port", 5555)
@@ -145,11 +152,13 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             .putBoolean("haptics_enabled", updated.hapticsEnabled)
             .putBoolean("touchpad_haptics_enabled", updated.touchpadHapticsEnabled)
             .putString("haptic_strength", updated.hapticStrength.name)
+            .putBoolean("use_predefined_lra", updated.usePredefinedLraHaptics)
             .putBoolean("keep_screen_on", updated.keepScreenOn)
             .putLong("repeat_delay_ms", updated.repeatDelayMs)
             .putLong("repeat_period_ms", updated.repeatPeriodMs)
             .putFloat("touchpad_sensitivity", updated.touchpadSensitivity)
             .putFloat("scroll_speed", updated.scrollSpeed)
+            .putString("scroll_mode", updated.scrollMode.name)
             .putBoolean("natural_scrolling", updated.naturalScrolling)
             .putString("host", updated.host)
             .putInt("port", updated.port)
@@ -157,28 +166,24 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(settings = updated) }
     }
 
-    fun resetSettings() {
-        val currentHost = _uiState.value.settings.host
-        val currentPort = _uiState.value.settings.port
-        updateSettings { AppSettings(host = currentHost, port = currentPort) }
-        showNotice(
-            title = "Settings Reset",
-            message = "All themes, touchpad, and haptic preferences were restored to defaults (your box IP was kept).",
-            isError = false
-        )
+    fun hasHardwareVibrator(): Boolean = hapticManager.hasHardwareVibrator()
+
+    fun testHapticNow() {
+        val s = _uiState.value.settings
+        hapticManager.performTap(s.hapticStrength, s.usePredefinedLraHaptics)
     }
 
     fun performButtonHaptic() {
         val s = _uiState.value.settings
         if (s.hapticsEnabled) {
-            hapticManager.performTap(s.hapticStrength)
+            hapticManager.performTap(s.hapticStrength, s.usePredefinedLraHaptics)
         }
     }
 
     fun performTouchpadTapHaptic() {
         val s = _uiState.value.settings
         if (s.touchpadHapticsEnabled) {
-            hapticManager.performTap(s.hapticStrength)
+            hapticManager.performTap(s.hapticStrength, s.usePredefinedLraHaptics)
         }
     }
 
@@ -397,6 +402,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     fun resetMouseQueue() {
         pendingMouseDx.set(0)
         pendingMouseDy.set(0)
+        pendingScroll.set(0)
     }
 
     fun sendMouseMove(dx: Int, dy: Int) {
@@ -455,19 +461,61 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     fun sendMouseScroll(delta: Int) {
         if (delta == 0) return
         val signed = if (_uiState.value.settings.naturalScrolling) delta else -delta
-        viewModelScope.launch(Dispatchers.IO) {
-            when (_uiState.value.mode) {
-                TransportMode.WIFI_ADB -> {
-                    if (ensureAdbConnected()) adbClient.sendMouseScroll(signed)
+        pendingScroll.addAndGet(signed)
+        if (scrollFlushJob?.isActive == true) return
+
+        scrollFlushJob = viewModelScope.launch(Dispatchers.IO) {
+            while (isActive) {
+                val cur = pendingScroll.get()
+                if (cur == 0) break
+                val step = if (cur > 0) 1 else -1
+                pendingScroll.addAndGet(-step)
+                val scrollMode = _uiState.value.settings.scrollMode
+
+                when (_uiState.value.mode) {
+                    TransportMode.WIFI_ADB -> {
+                        if (!ensureAdbConnected()) {
+                            pendingScroll.set(0)
+                            break
+                        }
+                        if (scrollMode == ScrollMode.DPAD_STEP) {
+                            adbClient.sendButton(if (step > 0) UiStbButtons.UP else UiStbButtons.DOWN)
+                        } else {
+                            adbClient.sendMouseScroll(step)
+                        }
+                    }
+                    TransportMode.BLUETOOTH_HID -> {
+                        if (scrollMode == ScrollMode.DPAD_STEP) {
+                            bluetoothController.sendButton(if (step > 0) UiStbButtons.UP else UiStbButtons.DOWN)
+                        } else {
+                            bluetoothController.sendMouseReport(0, 0, 0, step)
+                        }
+                    }
+                    TransportMode.IR_BLASTER -> {
+                        sendOnce(if (step > 0) UiStbButtons.UP else UiStbButtons.DOWN)
+                    }
                 }
-                TransportMode.BLUETOOTH_HID -> {
-                    bluetoothController.sendMouseReport(0, 0, 0, signed)
-                }
-                TransportMode.IR_BLASTER -> {
-                    sendOnce(if (signed > 0) UiStbButtons.UP else UiStbButtons.DOWN)
-                }
+                delay(48L)
             }
         }
+    }
+
+    fun startScrollHold(direction: Int) {
+        stopScrollHold()
+        performTouchpadTapHaptic()
+        scrollHoldJob = viewModelScope.launch {
+            sendMouseScroll(direction)
+            delay(180L)
+            while (isActive) {
+                sendMouseScroll(direction)
+                delay(90L)
+            }
+        }
+    }
+
+    fun stopScrollHold() {
+        scrollHoldJob?.cancel()
+        scrollHoldJob = null
     }
 
     fun sendText(text: String, pressEnter: Boolean) {
@@ -651,7 +699,9 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
 
     override fun onCleared() {
         stopHold()
+        stopScrollHold()
         mouseFlushJob?.cancel()
+        scrollFlushJob?.cancel()
         bluetoothController.release()
         super.onCleared()
     }

@@ -9,7 +9,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
@@ -42,7 +45,9 @@ data class RemoteVisualTokens(
     val fontFamily: FontFamily,
     val isGlass: Boolean,
     val isNothing: Boolean,
-    val isCompact: Boolean
+    val isCompact: Boolean,
+    val buttonShape: Shape = RoundedCornerShape(18.dp),
+    val dpadShape: Shape = CircleShape
 )
 
 val LocalRemoteVisualTokens = staticCompositionLocalOf {
@@ -86,14 +91,26 @@ fun CaroRemoteTheme(
     val onAccent = if (accent.luminance() > 0.45f) Color(0xFF0B0F17) else Color.White
 
     val baseTokens = rememberTokens(settings.themeStyle, isDark, settings.amoledBlack, accent, onAccent)
-    val customRadius = settings.buttonShapeStyle.cornerDp.dp
+    val resolvedButtonShape: Shape = when (settings.buttonShapeStyle) {
+        ButtonShapeStyle.SHARP -> RoundedCornerShape(10.dp)
+        ButtonShapeStyle.ROUNDED -> RoundedCornerShape(18.dp)
+        ButtonShapeStyle.PILL -> CircleShape
+    }
+    val resolvedDpadShape: Shape = when (settings.buttonShapeStyle) {
+        ButtonShapeStyle.SHARP -> RoundedCornerShape(22.dp)
+        ButtonShapeStyle.ROUNDED -> RoundedCornerShape(36.dp)
+        ButtonShapeStyle.PILL -> CircleShape
+    }
+    val resolvedCornerRadius = when (settings.buttonShapeStyle) {
+        ButtonShapeStyle.SHARP -> 10.dp
+        ButtonShapeStyle.ROUNDED -> 18.dp
+        ButtonShapeStyle.PILL -> 28.dp
+    }
     val glassAlphaScale = settings.glassIntensity.coerceIn(0.4f, 1.6f)
     val tokens = baseTokens.copy(
-        buttonCornerRadius = if (settings.buttonShapeStyle == ButtonShapeStyle.ROUNDED) {
-            baseTokens.buttonCornerRadius
-        } else {
-            customRadius
-        },
+        buttonCornerRadius = resolvedCornerRadius,
+        buttonShape = resolvedButtonShape,
+        dpadShape = resolvedDpadShape,
         glassFill = if (baseTokens.isGlass) {
             baseTokens.glassFill.copy(alpha = (baseTokens.glassFill.alpha * glassAlphaScale).coerceIn(0.08f, 0.88f))
         } else {

@@ -55,6 +55,7 @@ import com.uistb.remote.model.AccentPresets
 import com.uistb.remote.model.AppearanceMode
 import com.uistb.remote.model.ButtonShapeStyle
 import com.uistb.remote.model.HapticStrength
+import com.uistb.remote.model.ScrollMode
 import com.uistb.remote.model.ThemeStyle
 import com.uistb.remote.ui.components.ThemedPanel
 import com.uistb.remote.ui.theme.LocalRemoteVisualTokens
@@ -294,9 +295,47 @@ fun SettingsTab(
                             selected = settings.hapticStrength == strength,
                             onClick = {
                                 viewModel.updateSettings { it.copy(hapticStrength = strength) }
-                                viewModel.performButtonHaptic()
+                                viewModel.testHapticNow()
                             },
                             label = { Text(strength.displayName, fontFamily = tokens.fontFamily, fontSize = 12.sp) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                SettingToggleRow(
+                    title = "LRA Predefined Effect Mode",
+                    subtitle = "Enable for Pixel/Nothing LRA motors; keep OFF for standard pulse",
+                    checked = settings.usePredefinedLraHaptics,
+                    onCheckedChange = { v ->
+                        viewModel.updateSettings { it.copy(usePredefinedLraHaptics = v) }
+                        viewModel.testHapticNow()
+                    }
+                )
+
+                OutlinedButton(
+                    onClick = { viewModel.testHapticNow() },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = tokens.buttonShape
+                ) {
+                    Text(
+                        if (viewModel.hasHardwareVibrator()) "Test Vibration Now" else "No Hardware Vibrator Reported",
+                        fontSize = 12.sp
+                    )
+                }
+
+                Text(
+                    "Touchpad Scroll Mode",
+                    fontWeight = FontWeight.Medium,
+                    fontFamily = tokens.fontFamily,
+                    fontSize = 13.sp
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ScrollMode.entries.forEach { sm ->
+                        FilterChip(
+                            selected = settings.scrollMode == sm,
+                            onClick = { viewModel.updateSettings { it.copy(scrollMode = sm) } },
+                            label = { Text(sm.displayName, fontFamily = tokens.fontFamily, fontSize = 11.sp) },
                             modifier = Modifier.weight(1f)
                         )
                     }
