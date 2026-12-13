@@ -41,6 +41,7 @@ data class AppSettings(
     val keepScreenOn: Boolean = true,
     val repeatDelayMs: Long = 130L,
     val repeatPeriodMs: Long = 120L,
+    val touchpadSensitivity: Float = 2.0f,
     val host: String = "192.168.254.10",
     val port: Int = 5555
 )

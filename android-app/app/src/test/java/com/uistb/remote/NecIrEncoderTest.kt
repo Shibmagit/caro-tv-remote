@@ -59,6 +59,9 @@ class NecIrEncoderTest {
         assertEquals(0x02 to 0x04, HidKeyMapper.mapChar('A'))
         assertEquals(0 to 0x2C, HidKeyMapper.mapChar(' '))
         assertEquals(0x02 to 0x1F, HidKeyMapper.mapChar('@'))
+        assertEquals(0x02 to 0x1F, UiStbButtons.AT.hidModifier to UiStbButtons.AT.hidKeyboardUsage)
+        assertEquals(0x0196, UiStbButtons.EXPLORER.hidConsumerUsage)
+        assertEquals(0x0183, UiStbButtons.MUSIC.hidConsumerUsage)
     }
 
     @Test

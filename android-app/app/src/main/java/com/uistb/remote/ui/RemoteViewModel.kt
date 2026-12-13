@@ -19,6 +19,7 @@ import com.uistb.remote.model.ThemeStyle
 import com.uistb.remote.model.UiStbButtons
 import com.uistb.remote.update.ReleaseInfo
 import com.uistb.remote.update.UpdateChecker
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -97,6 +98,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             keepScreenOn = prefs.getBoolean("keep_screen_on", true),
             repeatDelayMs = prefs.getLong("repeat_delay_ms", 130L),
             repeatPeriodMs = prefs.getLong("repeat_period_ms", 120L),
+            touchpadSensitivity = prefs.getFloat("touchpad_sensitivity", 2.0f),
             host = prefs.getString("host", "192.168.254.10") ?: "192.168.254.10",
             port = prefs.getInt("port", 5555)
         )
@@ -114,6 +116,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             .putBoolean("keep_screen_on", updated.keepScreenOn)
             .putLong("repeat_delay_ms", updated.repeatDelayMs)
             .putLong("repeat_period_ms", updated.repeatPeriodMs)
+            .putFloat("touchpad_sensitivity", updated.touchpadSensitivity)
             .putString("host", updated.host)
             .putInt("port", updated.port)
             .apply()
@@ -269,14 +272,19 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         holdJob = null
     }
 
+    fun resetMouseQueue() {
+        pendingMouseDx.set(0)
+        pendingMouseDy.set(0)
+    }
+
     fun sendMouseMove(dx: Int, dy: Int) {
         if (dx == 0 && dy == 0) return
         pendingMouseDx.addAndGet(dx)
         pendingMouseDy.addAndGet(dy)
         if (mouseFlushJob?.isActive == true) return
 
-        mouseFlushJob = viewModelScope.launch {
-            // Coalesce high-rate touch frames to ~28 Hz so ADB shell & BT HID never backlog
+        mouseFlushJob = viewModelScope.launch(Dispatchers.IO) {
+            // Strictly sequential inflight loop on IO thread: awaits OKAY/sendReport so zero queue builds up
             while (isActive) {
                 val mx = pendingMouseDx.getAndSet(0)
                 val my = pendingMouseDy.getAndSet(0)
@@ -286,14 +294,17 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                     TransportMode.WIFI_ADB -> {
                         if (ensureAdbConnected()) {
                             adbClient.sendMouseMove(mx, my)
+                        } else {
+                            resetMouseQueue()
+                            break
                         }
                     }
                     TransportMode.BLUETOOTH_HID -> {
                         bluetoothController.sendMouseReport(0, mx, my, 0)
                     }
-                    TransportMode.IR_BLASTER -> Unit
+                    TransportMode.IR_BLASTER -> break
                 }
-                delay(35L)
+                delay(16L)
             }
         }
     }

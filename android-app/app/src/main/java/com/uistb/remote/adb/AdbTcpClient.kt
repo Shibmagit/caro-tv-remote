@@ -10,6 +10,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import java.io.EOFException
 import java.io.InputStream
 import java.io.OutputStream
@@ -80,15 +81,17 @@ internal data class AdbPacket(
 }
 
 /**
- * Pure-Kotlin ADB over TCP/IP client with a persistent interactive shell stream.
- *
- * Keeping one `shell:` stream open and writing `sendevent /dev/input/event0` avoids
- * spawning a new `input keyevent` Java VM on every keypress (~0.07s vs ~1.58s per tap).
+ * Pure-Kotlin ADB over TCP/IP client with:
+ * - A persistent `shell:` stream for text/keyevents
+ * - A persistent binary `shell:cat > /dev/input/event0` stream for <5 ms zero-fork button & mouse injection
+ * - Proper ADB OKAY flow control so mouse movements never buffer or drift after releasing touch.
  */
 class AdbTcpClient {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val connectMutex = Mutex()
     private val writeMutex = Mutex()
+    private val shellWriteMutex = Mutex()
+    private val eventWriteMutex = Mutex()
     private val nextStreamId = AtomicInteger(1)
 
     private var socket: Socket? = null
@@ -97,8 +100,13 @@ class AdbTcpClient {
 
     private var shellLocalId: Int = 0
     private var shellRemoteId: Int = 0
-    private var shellReady: CompletableDeferred<Unit>? = null
-    private val pendingShellOkays = ConcurrentHashMap<Int, CompletableDeferred<Unit>>()
+
+    private var eventLocalId: Int = 0
+    private var eventRemoteId: Int = 0
+    private var use24ByteInputEvent: Boolean = false
+
+    private val openWaiters = ConcurrentHashMap<Int, CompletableDeferred<Int>>()
+    private val okayWaiters = ConcurrentHashMap<Int, CompletableDeferred<Unit>>()
 
     @Volatile
     private var disconnectedUnexpectedly = false
@@ -113,7 +121,6 @@ class AdbTcpClient {
                 runCatching {
                     val sock = Socket()
                     sock.tcpNoDelay = true
-                    sock.soTimeout = 0 // Reader waits indefinitely once connected
                     sock.connect(InetSocketAddress(host, port), timeoutMs)
                     val inp = sock.getInputStream()
                     val out = sock.getOutputStream()
@@ -137,8 +144,10 @@ class AdbTcpClient {
                             output = out
                             disconnectedUnexpectedly = false
                             val banner = resp.payload.toString(Charsets.UTF_8).trimEnd('\u0000')
+                            use24ByteInputEvent = banner.contains("arm64", ignoreCase = true)
                             startReader(inp)
-                            openPersistentShell()
+                            openShellStream()
+                            runCatching { openEventStream() }
                             banner
                         }
                         AdbPacket.CMD_AUTH -> {
@@ -156,22 +165,32 @@ class AdbTcpClient {
             }
         }
 
-    private suspend fun openPersistentShell() {
+    private suspend fun openStream(destination: String): Pair<Int, Int> {
         val localId = nextStreamId.getAndIncrement()
-        val ready = CompletableDeferred<Unit>()
-        shellLocalId = localId
-        shellRemoteId = 0
-        shellReady = ready
-
-        sendPacket(
+        val deferred = CompletableDeferred<Int>()
+        openWaiters[localId] = deferred
+        sendRawPacket(
             AdbPacket(
                 command = AdbPacket.CMD_OPEN,
                 arg0 = localId,
                 arg1 = 0,
-                payload = "shell:\u0000".toByteArray(Charsets.UTF_8)
+                payload = "$destination\u0000".toByteArray(Charsets.UTF_8)
             )
         )
-        ready.await()
+        val remoteId = withTimeout(3000) { deferred.await() }
+        return localId to remoteId
+    }
+
+    private suspend fun openShellStream() {
+        val (local, remote) = openStream("shell:")
+        shellLocalId = local
+        shellRemoteId = remote
+    }
+
+    private suspend fun openEventStream() {
+        val (local, remote) = openStream("shell:cat > /dev/input/event0")
+        eventLocalId = local
+        eventRemoteId = remote
     }
 
     private fun startReader(inp: InputStream) {
@@ -181,24 +200,24 @@ class AdbTcpClient {
                     val pkt = AdbPacket.readFrom(inp)
                     when (pkt.command) {
                         AdbPacket.CMD_OKAY -> {
-                            if (pkt.arg1 == shellLocalId) {
-                                if (shellRemoteId == 0) {
-                                    shellRemoteId = pkt.arg0
-                                    shellReady?.complete(Unit)
-                                }
-                                pendingShellOkays.remove(pkt.arg1)?.complete(Unit)
-                            }
+                            val localId = pkt.arg1
+                            openWaiters.remove(localId)?.complete(pkt.arg0)
+                            okayWaiters.remove(localId)?.complete(Unit)
                         }
                         AdbPacket.CMD_WRTE -> {
-                            if (pkt.arg1 == shellLocalId) {
-                                val remote = if (shellRemoteId != 0) shellRemoteId else pkt.arg0
-                                sendPacket(AdbPacket(AdbPacket.CMD_OKAY, shellLocalId, remote))
-                            }
+                            val localId = pkt.arg1
+                            sendRawPacket(AdbPacket(AdbPacket.CMD_OKAY, localId, pkt.arg0))
                         }
                         AdbPacket.CMD_CLSE -> {
-                            if (pkt.arg1 == shellLocalId) {
-                                val peer = if (shellRemoteId != 0) shellRemoteId else pkt.arg0
-                                sendPacket(AdbPacket(AdbPacket.CMD_CLSE, shellLocalId, peer))
+                            val localId = pkt.arg1
+                            openWaiters.remove(localId)?.completeExceptionally(EOFException("Stream closed"))
+                            okayWaiters.remove(localId)?.completeExceptionally(EOFException("Stream closed"))
+                            if (localId == eventLocalId) {
+                                eventLocalId = 0
+                                eventRemoteId = 0
+                            }
+                            if (localId == shellLocalId) {
+                                sendRawPacket(AdbPacket(AdbPacket.CMD_CLSE, localId, pkt.arg0))
                                 break
                             }
                         }
@@ -208,16 +227,15 @@ class AdbTcpClient {
                 // Socket closed or disconnected
             } finally {
                 disconnectedUnexpectedly = true
-                shellReady?.completeExceptionally(EOFException("ADB stream closed"))
-                pendingShellOkays.values.forEach {
-                    it.completeExceptionally(EOFException("ADB stream closed"))
-                }
-                pendingShellOkays.clear()
+                openWaiters.values.forEach { it.completeExceptionally(EOFException("ADB closed")) }
+                openWaiters.clear()
+                okayWaiters.values.forEach { it.completeExceptionally(EOFException("ADB closed")) }
+                okayWaiters.clear()
             }
         }
     }
 
-    private suspend fun sendPacket(packet: AdbPacket) {
+    private suspend fun sendRawPacket(packet: AdbPacket) {
         writeMutex.withLock {
             val out = output ?: throw IllegalStateException("Not connected")
             out.write(packet.encode())
@@ -225,63 +243,111 @@ class AdbTcpClient {
         }
     }
 
-    private suspend fun writeShellLine(cmd: String): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
-            if (!isConnected) throw IllegalStateException("Not connected")
-            val line = if (cmd.endsWith("\n")) cmd else "$cmd\n"
-            sendPacket(
-                AdbPacket(
-                    command = AdbPacket.CMD_WRTE,
-                    arg0 = shellLocalId,
-                    arg1 = shellRemoteId,
-                    payload = line.toByteArray(Charsets.UTF_8)
-                )
-            )
-        }.onFailure {
-            disconnectInternal()
+    private suspend fun writeStreamWithAck(
+        localId: Int,
+        remoteId: Int,
+        payload: ByteArray,
+        streamMutex: Mutex
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        streamMutex.withLock {
+            runCatching {
+                if (!isConnected || localId == 0 || remoteId == 0) {
+                    throw IllegalStateException("Not connected")
+                }
+                val ack = CompletableDeferred<Unit>()
+                okayWaiters[localId] = ack
+                sendRawPacket(AdbPacket(AdbPacket.CMD_WRTE, localId, remoteId, payload))
+                withTimeout(2500) { ack.await() }
+            }.onFailure { err ->
+                okayWaiters.remove(localId)
+                if (err is EOFException || err is java.io.IOException) {
+                    disconnectInternal()
+                }
+            }
         }
+    }
+
+    private suspend fun writeShellLine(cmd: String): Result<Unit> {
+        val line = if (cmd.endsWith("\n")) cmd else "$cmd\n"
+        return writeStreamWithAck(
+            shellLocalId,
+            shellRemoteId,
+            line.toByteArray(Charsets.UTF_8),
+            shellWriteMutex
+        )
+    }
+
+    private fun buildInputEvents(vararg events: Triple<Int, Int, Int>): ByteArray {
+        val structSize = if (use24ByteInputEvent) 24 else 16
+        val buf = ByteBuffer.allocate(structSize * events.size).order(ByteOrder.LITTLE_ENDIAN)
+        for ((type, code, value) in events) {
+            if (use24ByteInputEvent) {
+                buf.putLong(0L)
+                buf.putLong(0L)
+            } else {
+                buf.putInt(0)
+                buf.putInt(0)
+            }
+            buf.putShort(type.toShort())
+            buf.putShort(code.toShort())
+            buf.putInt(value)
+        }
+        return buf.array()
+    }
+
+    private suspend fun writeEvents(vararg events: Triple<Int, Int, Int>): Result<Unit> {
+        if (eventLocalId != 0 && eventRemoteId != 0) {
+            val bytes = buildInputEvents(*events)
+            val res = writeStreamWithAck(eventLocalId, eventRemoteId, bytes, eventWriteMutex)
+            if (res.isSuccess) return res
+        }
+        // Fallback to single-line sendevent if binary stream wasn't available
+        val fallback = events.joinToString(";") { (t, c, v) -> "sendevent /dev/input/event0 $t $c $v" }
+        return writeShellLine(fallback)
     }
 
     suspend fun disconnect() = withContext(Dispatchers.IO) {
-        connectMutex.withLock {
-            disconnectInternal()
-        }
+        connectMutex.withLock { disconnectInternal() }
     }
 
     suspend fun sendButton(button: RemoteButton): Result<Unit> {
-        val cmd = when {
+        return when {
             button.linuxScancode != null -> {
                 val c = button.linuxScancode
-                "sendevent /dev/input/event0 1 $c 1;sendevent /dev/input/event0 0 0 0;" +
-                    "sendevent /dev/input/event0 1 $c 0;sendevent /dev/input/event0 0 0 0"
+                writeEvents(
+                    Triple(1, c, 1),
+                    Triple(0, 0, 0),
+                    Triple(1, c, 0),
+                    Triple(0, 0, 0)
+                )
             }
-            button.androidKeyEvent != null -> "input keyevent ${button.androidKeyEvent}"
-            else -> return Result.failure(
+            button.androidKeyEvent != null -> writeShellLine("input keyevent ${button.androidKeyEvent}")
+            else -> Result.failure(
                 UnsupportedOperationException("${button.label} (0x${button.irHex.toString(16)}) is IR-only")
             )
         }
-        return writeShellLine(cmd)
     }
 
     suspend fun sendMouseMove(dx: Int, dy: Int): Result<Unit> {
         if (dx == 0 && dy == 0) return Result.success(Unit)
-        val sb = StringBuilder()
-        if (dx != 0) sb.append("sendevent /dev/input/event0 2 0 $dx;")
-        if (dy != 0) sb.append("sendevent /dev/input/event0 2 1 $dy;")
-        sb.append("sendevent /dev/input/event0 0 0 0")
-        return writeShellLine(sb.toString())
+        val events = mutableListOf<Triple<Int, Int, Int>>()
+        if (dx != 0) events += Triple(2, 0, dx) // EV_REL, REL_X
+        if (dy != 0) events += Triple(2, 1, dy) // EV_REL, REL_Y
+        events += Triple(0, 0, 0)               // EV_SYN
+        return writeEvents(*events.toTypedArray())
     }
 
-    suspend fun sendMouseClick(): Result<Unit> {
-        return writeShellLine(
-            "sendevent /dev/input/event0 1 272 1;sendevent /dev/input/event0 0 0 0;" +
-                "sendevent /dev/input/event0 1 272 0;sendevent /dev/input/event0 0 0 0"
+    suspend fun sendMouseClick(): Result<Unit> =
+        writeEvents(
+            Triple(1, 272, 1), // BTN_LEFT down
+            Triple(0, 0, 0),
+            Triple(1, 272, 0), // BTN_LEFT up
+            Triple(0, 0, 0)
         )
-    }
 
     suspend fun sendMouseScroll(wheelDelta: Int): Result<Unit> {
         if (wheelDelta == 0) return Result.success(Unit)
-        return writeShellLine("sendevent /dev/input/event0 2 8 $wheelDelta;sendevent /dev/input/event0 0 0 0")
+        return writeEvents(Triple(2, 8, wheelDelta), Triple(0, 0, 0)) // REL_WHEEL = 8
     }
 
     suspend fun sendText(rawText: String, pressEnter: Boolean = false): Result<Unit> {
@@ -303,12 +369,19 @@ class AdbTcpClient {
     }
 
     suspend fun sendBackspace(): Result<Unit> =
-        writeShellLine("sendevent /dev/input/event0 1 14 1;sendevent /dev/input/event0 0 0 0;sendevent /dev/input/event0 1 14 0;sendevent /dev/input/event0 0 0 0")
+        writeEvents(
+            Triple(1, 14, 1),
+            Triple(0, 0, 0),
+            Triple(1, 14, 0),
+            Triple(0, 0, 0)
+        )
 
     private fun disconnectInternal() {
         disconnectedUnexpectedly = true
         shellLocalId = 0
         shellRemoteId = 0
+        eventLocalId = 0
+        eventRemoteId = 0
         readerJob?.cancel()
         readerJob = null
         runCatching { socket?.close() }

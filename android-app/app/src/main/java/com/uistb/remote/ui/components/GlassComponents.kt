@@ -279,8 +279,10 @@ fun SpringHoldButton(
 fun TouchpadCard(
     mode: TransportMode,
     size: Dp,
+    sensitivity: Float,
     hapticsEnabled: Boolean,
     onMove: (Int, Int) -> Unit,
+    onDragEnd: () -> Unit,
     onClick: () -> Unit,
     onRightClick: () -> Unit,
     onScroll: (Int) -> Unit,
@@ -309,7 +311,7 @@ fun TouchpadCard(
                         color = tokens.rimLight.copy(alpha = 0.45f),
                         shape = RoundedCornerShape(18.dp)
                     )
-                    .pointerInput(mode) {
+                    .pointerInput(mode, sensitivity) {
                         // Intercept on Initial pass so parent verticalScroll never steals vertical mouse drags
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -325,6 +327,9 @@ fun TouchpadCard(
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                 if (!change.pressed) {
                                     change.consume()
+                                    carryX = 0f
+                                    carryY = 0f
+                                    onDragEnd()
                                     if (!dragged && (change.uptimeMillis - downTime) < 320L) {
                                         if (hapticsEnabled) {
                                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -335,13 +340,15 @@ fun TouchpadCard(
                                 }
                                 val delta = change.positionChange()
                                 change.consume()
-                                totalTravel += delta.getDistance()
-                                if (totalTravel >= touchSlop * 0.5f) {
+                                val dist = delta.getDistance()
+                                totalTravel += dist
+                                if (totalTravel >= touchSlop * 0.45f) {
                                     dragged = true
                                 }
-                                // Smooth pointer gain (2.0x) so full TV screen is reachable in one swipe
-                                carryX += delta.x * 2.0f
-                                carryY += delta.y * 2.0f
+                                // Non-linear acceleration curve: precise at low speed, swift across 720p/1080p TVs
+                                val gain = sensitivity * (1.0f + (dist / 10f).coerceAtMost(2.2f))
+                                carryX += delta.x * gain
+                                carryY += delta.y * gain
                                 val dx = carryX.roundToInt()
                                 val dy = carryY.roundToInt()
                                 if (dx != 0 || dy != 0) {

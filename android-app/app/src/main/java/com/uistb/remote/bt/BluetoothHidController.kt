@@ -15,10 +15,12 @@ import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import com.uistb.remote.model.RemoteButton
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
 
 data class BtConnectionStatus(
     val supportedOnPhone: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P,
@@ -263,16 +265,16 @@ class BluetoothHidController(private val context: Context) {
     }
 
     @SuppressLint("MissingPermission")
-    suspend fun sendButton(button: RemoteButton): Result<Unit> {
+    suspend fun sendButton(button: RemoteButton): Result<Unit> = withContext(Dispatchers.IO) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
-            return Result.failure(UnsupportedOperationException("Requires Android 9+"))
+            return@withContext Result.failure(UnsupportedOperationException("Requires Android 9+"))
         }
-        val hid = hidDevice ?: return Result.failure(IllegalStateException("Bluetooth HID not ready"))
-        val host = connectedHost ?: return Result.failure(IllegalStateException("Pair and connect to TV box first"))
+        val hid = hidDevice ?: return@withContext Result.failure(IllegalStateException("Bluetooth HID not ready"))
+        val host = connectedHost ?: return@withContext Result.failure(IllegalStateException("Pair and connect to TV box first"))
 
-        return when {
+        when {
             button.hidKeyboardUsage != null -> {
-                sendKeyboardUsage(hid, host, 0, button.hidKeyboardUsage)
+                sendKeyboardUsage(hid, host, button.hidModifier, button.hidKeyboardUsage)
                 Result.success(Unit)
             }
             button.hidConsumerUsage != null -> {
@@ -283,7 +285,9 @@ class BluetoothHidController(private val context: Context) {
                 hid.sendReport(host, REPORT_ID_CONSUMER, byteArrayOf(0, 0))
                 Result.success(Unit)
             }
-            else -> Result.failure(UnsupportedOperationException("${button.label} has no standard Bluetooth HID code"))
+            else -> Result.failure(
+                UnsupportedOperationException("${button.label} isn't mapped in Android 7 Bluetooth HID (use Wi-Fi ADB or IR)")
+            )
         }
     }
 
@@ -318,21 +322,23 @@ class BluetoothHidController(private val context: Context) {
     }
 
     @SuppressLint("MissingPermission")
-    fun sendMouseReport(buttons: Int, dx: Int, dy: Int, wheel: Int = 0): Result<Unit> {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
-            return Result.failure(UnsupportedOperationException("Requires Android 9+"))
+    suspend fun sendMouseReport(buttons: Int, dx: Int, dy: Int, wheel: Int = 0): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+                return@withContext Result.failure(UnsupportedOperationException("Requires Android 9+"))
+            }
+            val hid = hidDevice ?: return@withContext Result.failure(IllegalStateException("Bluetooth HID not ready"))
+            val host = connectedHost ?: return@withContext Result.failure(IllegalStateException("Connect Bluetooth first"))
+            val report = byteArrayOf(
+                (buttons and 0x07).toByte(),
+                dx.coerceIn(-127, 127).toByte(),
+                dy.coerceIn(-127, 127).toByte(),
+                wheel.coerceIn(-127, 127).toByte()
+            )
+            val sent = hid.sendReport(host, REPORT_ID_MOUSE, report)
+            if (sent) Result.success(Unit)
+            else Result.failure(IllegalStateException("Bluetooth HID report dropped"))
         }
-        val hid = hidDevice ?: return Result.failure(IllegalStateException("Bluetooth HID not ready"))
-        val host = connectedHost ?: return Result.failure(IllegalStateException("Connect Bluetooth first"))
-        val report = byteArrayOf(
-            (buttons and 0x07).toByte(),
-            dx.coerceIn(-127, 127).toByte(),
-            dy.coerceIn(-127, 127).toByte(),
-            wheel.coerceIn(-127, 127).toByte()
-        )
-        hid.sendReport(host, REPORT_ID_MOUSE, report)
-        return Result.success(Unit)
-    }
 
     @RequiresApi(Build.VERSION_CODES.P)
     @SuppressLint("MissingPermission")

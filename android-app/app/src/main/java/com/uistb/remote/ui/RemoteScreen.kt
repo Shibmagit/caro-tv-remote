@@ -419,8 +419,10 @@ private fun MainRemoteTab(state: RemoteUiState, viewModel: RemoteViewModel) {
                 TouchpadCard(
                     mode = state.mode,
                     size = tokens.dpadSize,
+                    sensitivity = state.settings.touchpadSensitivity,
                     hapticsEnabled = haptics,
                     onMove = { dx, dy -> viewModel.sendMouseMove(dx, dy) },
+                    onDragEnd = { viewModel.resetMouseQueue() },
                     onClick = { viewModel.sendMouseClick() },
                     onRightClick = { viewModel.press(UiStbButtons.BACK) },
                     onScroll = { delta -> viewModel.sendMouseScroll(delta) },

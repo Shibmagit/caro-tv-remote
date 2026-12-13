@@ -282,6 +282,17 @@ fun SettingsTab(
                     onValueChange = { v -> viewModel.updateSettings { it.copy(repeatPeriodMs = v.roundToInt().toLong()) } },
                     valueRange = 50f..300f
                 )
+
+                Text(
+                    "Touchpad Sensitivity: %.1fx".format(settings.touchpadSensitivity),
+                    fontSize = 12.sp,
+                    fontFamily = tokens.fontFamily
+                )
+                Slider(
+                    value = settings.touchpadSensitivity,
+                    onValueChange = { v -> viewModel.updateSettings { it.copy(touchpadSensitivity = v) } },
+                    valueRange = 0.8f..4.0f
+                )
             }
         }
 

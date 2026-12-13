@@ -25,13 +25,14 @@ data class RemoteButton(
     val androidKeyEvent: String? = null,
     val repeatable: Boolean = true,
     val hidKeyboardUsage: Int? = null,
-    val hidConsumerUsage: Int? = null
+    val hidConsumerUsage: Int? = null,
+    val hidModifier: Int = 0
 )
 
 object UiStbButtons {
     val POWER = RemoteButton("power", "Power", ButtonCategory.POWER, 0x4d, 116, "KEYCODE_POWER", hidConsumerUsage = 0x0030)
     val TV_POWER = RemoteButton("tv_power", "TV Power", ButtonCategory.POWER, 0x51, 168, null, hidConsumerUsage = 0x0030)
-    val TV_INPUT = RemoteButton("tv_input", "TV Input", ButtonCategory.POWER, 0x50, 167, "KEYCODE_TV_INPUT")
+    val TV_INPUT = RemoteButton("tv_input", "TV Input", ButtonCategory.POWER, 0x50, 167, "KEYCODE_TV_INPUT", hidConsumerUsage = 0x0089)
 
     val MUTE = RemoteButton("mute", "Mute", ButtonCategory.VOLUME, 0x43, 113, "KEYCODE_VOLUME_MUTE", hidConsumerUsage = 0x00E2)
     val VOL_UP = RemoteButton("vol_up", "Vol +", ButtonCategory.VOLUME, 0x18, 115, "KEYCODE_VOLUME_UP", hidConsumerUsage = 0x00E9)
@@ -81,10 +82,10 @@ object UiStbButtons {
     val NUMPAD_DOT = RemoteButton("numpad_dot", "Num .", ButtonCategory.NUMPAD, 0x4f, 166, "KEYCODE_NUMPAD_DOT", hidKeyboardUsage = 0x63)
 
     val TAB = RemoteButton("tab", "Tab", ButtonCategory.EXTRA, 0x4e, 165, "KEYCODE_TAB", hidKeyboardUsage = 0x2B)
-    val AT = RemoteButton("at", "@", ButtonCategory.EXTRA, 0x48, 229, "KEYCODE_AT")
+    val AT = RemoteButton("at", "@", ButtonCategory.EXTRA, 0x48, 229, "KEYCODE_AT", hidKeyboardUsage = 0x1F, hidModifier = 0x02)
 
-    val EXPLORER = RemoteButton("explorer", "Explorer", ButtonCategory.APPS, 0x57, 151, "KEYCODE_EXPLORER")
-    val MUSIC = RemoteButton("music", "Music", ButtonCategory.APPS, 0x5b, 152, "KEYCODE_MUSIC")
+    val EXPLORER = RemoteButton("explorer", "Explorer", ButtonCategory.APPS, 0x57, 151, "KEYCODE_EXPLORER", hidConsumerUsage = 0x0196)
+    val MUSIC = RemoteButton("music", "Music", ButtonCategory.APPS, 0x5b, 152, "KEYCODE_MUSIC", hidConsumerUsage = 0x0183)
     val VIDEO_PLAY = RemoteButton("video_play", "Video", ButtonCategory.APPS, 0x5d, 154, null)
     val KODI = RemoteButton("kodi", "Kodi", ButtonCategory.APPS, 0x5e, 159, null)
 
