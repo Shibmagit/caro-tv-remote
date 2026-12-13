@@ -168,6 +168,17 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
 
     fun hasHardwareVibrator(): Boolean = hapticManager.hasHardwareVibrator()
 
+    fun resetSettings() {
+        val currentHost = _uiState.value.settings.host
+        val currentPort = _uiState.value.settings.port
+        updateSettings { AppSettings(host = currentHost, port = currentPort) }
+        showNotice(
+            title = "Settings Reset",
+            message = "All themes, touchpad, and haptic preferences were restored to defaults (your box IP was kept).",
+            isError = false
+        )
+    }
+
     fun testHapticNow() {
         val s = _uiState.value.settings
         hapticManager.performTap(s.hapticStrength, s.usePredefinedLraHaptics)
