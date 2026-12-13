@@ -2,8 +2,9 @@
 
 [![Download Latest APK](https://img.shields.io/badge/Download-Latest%20APK-0A84FF?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Shibmagit/caro-tv-remote/releases/latest)
 [![Feedback & Issues](https://img.shields.io/badge/Feedback-Report%20Issue-16A34A?style=for-the-badge&logo=github)](https://github.com/Shibmagit/caro-tv-remote/issues/new/choose)
+[![Initiated by Shivam](https://img.shields.io/badge/Initiated%20by-Shivam-7C3AED?style=for-the-badge)](https://github.com/Shibmagit)
 
-Android remote control app and complete IR/ADB/Bluetooth specification for **CARO TV** set-top boxes (`UiSTB-20F` / Amlogic `gxlx` `p281`).
+**Initiated by Shivam** — Android remote control app and complete IR/ADB/Bluetooth specification for **CARO TV** set-top boxes (`UiSTB-20F` / Amlogic `gxlx` `p281`).
 
 ---
 

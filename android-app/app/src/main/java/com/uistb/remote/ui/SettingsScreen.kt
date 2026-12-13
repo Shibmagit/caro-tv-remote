@@ -346,6 +346,40 @@ fun SettingsTab(
                 }
             }
         }
+
+        // 6. About & Credits
+        ThemedPanel(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    "About CARO TV Remote",
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = tokens.fontFamily,
+                    fontSize = 15.sp
+                )
+                Text(
+                    "Initiated by Shivam",
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = tokens.fontFamily,
+                    fontSize = 13.sp,
+                    color = tokens.accent
+                )
+                Text(
+                    "Version ${BuildConfig.VERSION_NAME} • Open-source remote for CARO TV (UiSTB-20F) under the MIT License.",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(
+                    onClick = {
+                        val uri = Uri.parse("https://github.com/Shibmagit/caro-tv-remote")
+                        context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text("View Project on GitHub", fontSize = 12.sp)
+                }
+            }
+        }
     }
 }
 

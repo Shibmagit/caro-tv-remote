@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.BluetoothConnected
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Home
@@ -362,6 +363,34 @@ fun RemoteScreen(viewModel: RemoteViewModel) {
             }
         )
     }
+
+    state.activeNotice?.let { notice ->
+        AppNoticeDialog(
+            notice = notice,
+            onDismiss = { viewModel.dismissNotice() },
+            onPrimaryAction = { action ->
+                viewModel.dismissNotice()
+                when (action) {
+                    NoticeAction.SWITCH_TO_WIFI_ADB -> viewModel.setMode(TransportMode.WIFI_ADB)
+                    NoticeAction.OPEN_WIFI_DIALOG -> showNetworkDialog = true
+                    NoticeAction.OPEN_BT_DIALOG -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !btStatus.hasPermission) {
+                            btPermissionLauncher.launch(
+                                arrayOf(
+                                    Manifest.permission.BLUETOOTH_CONNECT,
+                                    Manifest.permission.BLUETOOTH_ADVERTISE
+                                )
+                            )
+                        } else {
+                            viewModel.initAndRefreshBluetooth()
+                            showBluetoothDialog = true
+                        }
+                    }
+                    NoticeAction.TRIGGER_IR_MOUSE_TOGGLE -> viewModel.press(UiStbButtons.MOUSE_TOGGLE)
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -401,7 +430,10 @@ private fun MainRemoteTab(state: RemoteUiState, viewModel: RemoteViewModel) {
             )
             FilterChip(
                 selected = touchpadMode,
-                onClick = { touchpadMode = true },
+                onClick = {
+                    touchpadMode = true
+                    viewModel.onTouchpadSelected()
+                },
                 leadingIcon = { Icon(Icons.Default.Mouse, contentDescription = null, modifier = Modifier.size(14.dp)) },
                 label = { Text("Touchpad", fontSize = 11.sp, fontFamily = tokens.fontFamily) }
             )
@@ -1086,6 +1118,78 @@ private fun BluetoothDevicesDialog(
                         shape = RoundedCornerShape(14.dp)
                     ) {
                         Text("Done", fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppNoticeDialog(
+    notice: AppNotice,
+    onDismiss: () -> Unit,
+    onPrimaryAction: (NoticeAction) -> Unit
+) {
+    val tokens = LocalRemoteVisualTokens.current
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            tonalElevation = 8.dp,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(
+                1.dp,
+                if (notice.isError) Color(0x88EF4444) else tokens.accent.copy(alpha = 0.7f)
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        if (notice.isError) Icons.Default.ErrorOutline else Icons.Default.Info,
+                        contentDescription = null,
+                        tint = if (notice.isError) Color(0xFFEF4444) else tokens.accent,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        notice.title,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = tokens.fontFamily,
+                        fontSize = 16.sp
+                    )
+                }
+
+                Text(
+                    notice.message,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("OK")
+                    }
+                    if (notice.actionLabel != null && notice.action != null) {
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            onClick = { onPrimaryAction(notice.action) },
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Text(notice.actionLabel, fontSize = 12.sp)
+                        }
                     }
                 }
             }

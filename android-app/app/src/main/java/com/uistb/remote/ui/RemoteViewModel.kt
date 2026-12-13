@@ -36,6 +36,21 @@ enum class TransportMode(val label: String) {
     IR_BLASTER("IR Blaster")
 }
 
+enum class NoticeAction {
+    SWITCH_TO_WIFI_ADB,
+    OPEN_WIFI_DIALOG,
+    OPEN_BT_DIALOG,
+    TRIGGER_IR_MOUSE_TOGGLE
+}
+
+data class AppNotice(
+    val title: String,
+    val message: String,
+    val isError: Boolean = true,
+    val actionLabel: String? = null,
+    val action: NoticeAction? = null
+)
+
 data class RemoteUiState(
     val mode: TransportMode = TransportMode.WIFI_ADB,
     val irAvailable: Boolean = false,
@@ -49,7 +64,8 @@ data class RemoteUiState(
     val availableRelease: ReleaseInfo? = null,
     val isScanningLan: Boolean = false,
     val discoveredBoxes: List<DiscoveredBox> = emptyList(),
-    val lanScanMessage: String? = null
+    val lanScanMessage: String? = null,
+    val activeNotice: AppNotice? = null
 )
 
 class RemoteViewModel(application: Application) : AndroidViewModel(application) {
@@ -127,7 +143,12 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         when (mode) {
             TransportMode.IR_BLASTER -> {
                 if (!irController.isAvailable) {
-                    _uiState.update { it.copy(statusText = "No IR blaster hardware on this phone") }
+                    showNotice(
+                        title = "No IR Blaster Detected",
+                        message = "This phone does not have built-in IR hardware. Use Wi-Fi ADB or Bluetooth mode instead.",
+                        actionLabel = "Use Wi-Fi ADB",
+                        action = NoticeAction.SWITCH_TO_WIFI_ADB
+                    )
                     return
                 }
                 _uiState.update {
@@ -135,14 +156,20 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
             TransportMode.BLUETOOTH_HID -> {
-                bluetoothController.initialize().onFailure { err ->
-                    _uiState.update { it.copy(statusText = err.message ?: "Bluetooth unavailable") }
-                }
+                val initRes = bluetoothController.initialize()
                 _uiState.update {
                     val btName = btStatus.value.connectedDeviceName
                     it.copy(
                         mode = mode,
                         statusText = if (btName != null) "Bluetooth connected: $btName" else btStatus.value.message
+                    )
+                }
+                initRes.onFailure { err ->
+                    showNotice(
+                        title = "Bluetooth Setup Needed",
+                        message = err.message ?: "Unable to initialize Bluetooth HID.",
+                        actionLabel = "Open Bluetooth Picker",
+                        action = NoticeAction.OPEN_BT_DIALOG
                     )
                 }
             }
@@ -156,6 +183,42 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 }
             }
+        }
+    }
+
+    fun dismissNotice() {
+        _uiState.update { it.copy(activeNotice = null) }
+    }
+
+    fun showNotice(
+        title: String,
+        message: String,
+        isError: Boolean = true,
+        actionLabel: String? = null,
+        action: NoticeAction? = null
+    ) {
+        _uiState.update {
+            it.copy(
+                activeNotice = AppNotice(
+                    title = title,
+                    message = message,
+                    isError = isError,
+                    actionLabel = actionLabel,
+                    action = action
+                )
+            )
+        }
+    }
+
+    fun onTouchpadSelected() {
+        if (_uiState.value.mode == TransportMode.IR_BLASTER) {
+            showNotice(
+                title = "Touchpad in IR Mode",
+                message = "IR blasters cannot send continuous finger-drag mouse coordinates. You can toggle the TV box's built-in IR Mouse Mode (0x47) and steer with the D-Pad, or switch to Wi-Fi ADB for full touchpad control.",
+                isError = false,
+                actionLabel = "Switch to Wi-Fi ADB",
+                action = NoticeAction.SWITCH_TO_WIFI_ADB
+            )
         }
     }
 
@@ -182,13 +245,20 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 }
             }.onFailure { err ->
+                val msg = err.message ?: "Unable to connect to ${s.host}:${s.port}"
                 _uiState.update {
                     it.copy(
                         isConnecting = false,
                         isConnected = false,
-                        statusText = "Connect failed: ${err.message ?: "Unknown error"}"
+                        statusText = "Connect failed: $msg"
                     )
                 }
+                showNotice(
+                    title = "Wi-Fi ADB Connection Failed",
+                    message = "$msg\n\nMake sure your TV box and phone are on the same Wi-Fi, USB/Network Debugging is ON, and no other PC/device holds an ADB session.",
+                    actionLabel = "Scan / Edit IP",
+                    action = NoticeAction.OPEN_WIFI_DIALOG
+                )
             }
         }
     }
@@ -211,7 +281,14 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         bluetoothController.connectToAddress(address).onSuccess {
             _uiState.update { it.copy(statusText = "Connecting Bluetooth to $address...") }
         }.onFailure { err ->
-            _uiState.update { it.copy(statusText = err.message ?: "Bluetooth connect failed") }
+            val msg = err.message ?: "Bluetooth connect failed"
+            _uiState.update { it.copy(statusText = msg) }
+            showNotice(
+                title = "Bluetooth Connection Error",
+                message = msg,
+                actionLabel = "Open Bluetooth Picker",
+                action = NoticeAction.OPEN_BT_DIALOG
+            )
         }
     }
 
@@ -253,10 +330,10 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         stopHold()
         holdJob = viewModelScope.launch {
             sendOnce(button)
-            if (!button.repeatable) return@launch
+            if (!button.repeatable || _uiState.value.activeNotice != null) return@launch
             val settings = _uiState.value.settings
             delay(settings.repeatDelayMs)
-            while (isActive) {
+            while (isActive && _uiState.value.activeNotice == null) {
                 if (_uiState.value.mode == TransportMode.IR_BLASTER) {
                     irController.sendRepeat()
                 } else {
@@ -347,18 +424,30 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             when (_uiState.value.mode) {
                 TransportMode.WIFI_ADB -> {
-                    if (!ensureAdbConnected()) return@launch
+                    if (!ensureAdbConnected()) {
+                        showNotice(
+                            title = "Wi-Fi ADB Not Connected",
+                            message = _uiState.value.statusText,
+                            actionLabel = "Scan / Edit IP",
+                            action = NoticeAction.OPEN_WIFI_DIALOG
+                        )
+                        return@launch
+                    }
                     adbClient.sendText(text, pressEnter).onSuccess {
                         _uiState.update { it.copy(lastCodeText = "ADB Text (${text.length} chars)") }
                     }.onFailure { err ->
-                        _uiState.update { it.copy(isConnected = false, statusText = "Text failed: ${err.message}") }
+                        val msg = err.message ?: "Text failed"
+                        _uiState.update { it.copy(isConnected = false, statusText = "Text failed: $msg") }
+                        showNotice("Wi-Fi Text Failed", msg, actionLabel = "Reconnect", action = NoticeAction.OPEN_WIFI_DIALOG)
                     }
                 }
                 TransportMode.BLUETOOTH_HID -> {
                     bluetoothController.sendText(text, pressEnter).onSuccess {
                         _uiState.update { it.copy(lastCodeText = "BT Text (${text.length} chars)") }
                     }.onFailure { err ->
-                        _uiState.update { it.copy(statusText = err.message ?: "Bluetooth text failed") }
+                        val msg = err.message ?: "Bluetooth text failed"
+                        _uiState.update { it.copy(statusText = msg) }
+                        showNotice("Bluetooth Text Error", msg, actionLabel = "Open Bluetooth Picker", action = NoticeAction.OPEN_BT_DIALOG)
                     }
                 }
                 TransportMode.IR_BLASTER -> {
@@ -453,28 +542,58 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                 irController.sendCommand(button.irHex).onSuccess {
                     _uiState.update { it.copy(lastCodeText = "IR ${button.label}: $irByteHex ($necHex)") }
                 }.onFailure { err ->
-                    _uiState.update { it.copy(statusText = "IR failed: ${err.message}") }
+                    val msg = err.message ?: "IR transmission failed"
+                    _uiState.update { it.copy(statusText = "IR failed: $msg") }
+                    showNotice(
+                        title = "IR Transmission Error",
+                        message = msg,
+                        actionLabel = "Switch to Wi-Fi ADB",
+                        action = NoticeAction.SWITCH_TO_WIFI_ADB
+                    )
                 }
             }
             TransportMode.BLUETOOTH_HID -> {
                 bluetoothController.sendButton(button).onSuccess {
                     _uiState.update { it.copy(lastCodeText = "BT ${button.label}") }
                 }.onFailure { err ->
-                    _uiState.update { it.copy(statusText = err.message ?: "Bluetooth send failed") }
+                    val msg = err.message ?: "Bluetooth send failed"
+                    _uiState.update { it.copy(statusText = msg) }
+                    val notConnected = msg.contains("Pair", ignoreCase = true) || msg.contains("ready", ignoreCase = true)
+                    showNotice(
+                        title = if (notConnected) "Bluetooth Not Connected" else "Button Not Supported in Bluetooth",
+                        message = msg,
+                        actionLabel = if (notConnected) "Open Bluetooth Picker" else "Switch to Wi-Fi ADB",
+                        action = if (notConnected) NoticeAction.OPEN_BT_DIALOG else NoticeAction.SWITCH_TO_WIFI_ADB
+                    )
                 }
             }
             TransportMode.WIFI_ADB -> {
-                if (!ensureAdbConnected()) return
+                if (!ensureAdbConnected()) {
+                    showNotice(
+                        title = "Wi-Fi ADB Not Connected",
+                        message = _uiState.value.statusText,
+                        actionLabel = "Scan / Edit IP",
+                        action = NoticeAction.OPEN_WIFI_DIALOG
+                    )
+                    return
+                }
                 adbClient.sendButton(button).onSuccess {
                     val target = button.linuxScancode?.let { "scancode $it" } ?: button.androidKeyEvent.orEmpty()
                     _uiState.update { it.copy(lastCodeText = "ADB ${button.label}: $target") }
                 }.onFailure { err ->
+                    val msg = err.message ?: "ADB send failed"
                     _uiState.update {
                         it.copy(
                             isConnected = adbClient.isConnected,
-                            statusText = err.message ?: "ADB send failed"
+                            statusText = msg
                         )
                     }
+                    showNotice(
+                        title = "Wi-Fi ADB Error",
+                        message = msg,
+                        actionLabel = "Reconnect / Edit IP",
+                        action = NoticeAction.OPEN_WIFI_DIALOG
+                    )
                 }
             }
         }

@@ -371,13 +371,15 @@ fun TouchpadCard(
                     Spacer(Modifier.height(4.dp))
                     Text(
                         when (mode) {
-                            TransportMode.IR_BLASTER -> "IR mode: Tap Toggle below & use D-Pad"
-                            TransportMode.BLUETOOTH_HID -> "Slide anywhere to move • Tap to click"
+                            TransportMode.IR_BLASTER -> "IR mode: Tap IR Mouse (0x47) below & use D-Pad"
+                            TransportMode.BLUETOOTH_HID -> "Slide to move • Tap to click\n(Some Android 7 boxes ignore BT mouse — use Wi-Fi ADB if cursor doesn't move)"
                             TransportMode.WIFI_ADB -> "Slide anywhere to move • Tap to click"
                         },
-                        fontSize = 12.sp,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
                         fontFamily = tokens.fontFamily,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 12.dp)
                     )
                 }
             }
