@@ -1,0 +1,19 @@
+# Gradle & Android Studio
+.gradle/
+**/build/
+local.properties
+.idea/
+*.iml
+captures/
+.cxx/
+*.apk
+*.ap_
+*.aab
+*.keystore
+*.jks
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.swp
+*~
