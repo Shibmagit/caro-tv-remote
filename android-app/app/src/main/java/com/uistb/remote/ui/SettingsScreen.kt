@@ -1,0 +1,383 @@
+package com.uistb.remote.ui
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.uistb.remote.BuildConfig
+import com.uistb.remote.model.AccentPresets
+import com.uistb.remote.model.AppearanceMode
+import com.uistb.remote.model.ThemeStyle
+import com.uistb.remote.ui.components.ThemedPanel
+import com.uistb.remote.ui.theme.LocalRemoteVisualTokens
+import kotlin.math.roundToInt
+
+@Composable
+fun SettingsTab(
+    state: RemoteUiState,
+    viewModel: RemoteViewModel
+) {
+    val context = LocalContext.current
+    val tokens = LocalRemoteVisualTokens.current
+    val settings = state.settings
+    var showCustomRgb by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // 1. Theme Styles
+        ThemedPanel(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Theme Style",
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = tokens.fontFamily,
+                    fontSize = 15.sp
+                )
+                ThemeStyle.entries.forEach { style ->
+                    val selected = settings.themeStyle == style
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(
+                                if (selected) tokens.accent.copy(alpha = 0.18f) else Color.Transparent
+                            )
+                            .border(
+                                BorderStroke(
+                                    1.dp,
+                                    if (selected) tokens.accent else tokens.rimDark.copy(alpha = 0.4f)
+                                ),
+                                RoundedCornerShape(14.dp)
+                            )
+                            .clickable { viewModel.updateSettings { it.copy(themeStyle = style) } }
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                style.displayName,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = if (style == ThemeStyle.NOTHING) FontFamily.Monospace else tokens.fontFamily
+                            )
+                            Text(
+                                style.subtitle,
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (selected) {
+                            Icon(Icons.Default.Check, contentDescription = "Selected", tint = tokens.accent)
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Light / Dark / System + AMOLED
+        ThemedPanel(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Appearance", fontWeight = FontWeight.Bold, fontFamily = tokens.fontFamily, fontSize = 15.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AppearanceMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = settings.appearanceMode == mode,
+                            onClick = { viewModel.updateSettings { it.copy(appearanceMode = mode) } },
+                            label = { Text(mode.displayName, fontFamily = tokens.fontFamily) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                SettingToggleRow(
+                    title = "AMOLED Pure Black (Dark mode)",
+                    subtitle = "Deepest black background for OLED screens",
+                    checked = settings.amoledBlack,
+                    onCheckedChange = { v -> viewModel.updateSettings { it.copy(amoledBlack = v) } }
+                )
+            }
+        }
+
+        // 3. Accent Color Picker
+        ThemedPanel(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Accent Color",
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = tokens.fontFamily,
+                        fontSize = 15.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        "#%06X".format(settings.accentColorArgb and 0xFFFFFF),
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp,
+                        color = tokens.accent
+                    )
+                }
+
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(AccentPresets.ALL) { preset ->
+                        val selected = (settings.accentColorArgb and 0xFFFFFF) == (preset.argb and 0xFFFFFF)
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(preset.argb))
+                                    .border(
+                                        width = if (selected) 3.dp else 1.dp,
+                                        color = if (selected) MaterialTheme.colorScheme.onSurface else tokens.rimLight,
+                                        shape = CircleShape
+                                    )
+                                    .clickable {
+                                        viewModel.updateSettings { it.copy(accentColorArgb = preset.argb) }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (selected) {
+                                    Icon(
+                                        Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = Color.Black,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(3.dp))
+                            Text(preset.name, fontSize = 10.sp)
+                        }
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = { showCustomRgb = !showCustomRgb },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Icon(Icons.Default.Palette, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (showCustomRgb) "Hide Custom RGB Sliders" else "Custom RGB Color Picker")
+                }
+
+                if (showCustomRgb) {
+                    val currentR = ((settings.accentColorArgb shr 16) and 0xFF).toFloat()
+                    val currentG = ((settings.accentColorArgb shr 8) and 0xFF).toFloat()
+                    val currentB = (settings.accentColorArgb and 0xFF).toFloat()
+                    ColorChannelSlider("Red", currentR, Color(0xFFEF4444)) { r ->
+                        val next = (0xFFL shl 24) or (r.roundToInt().toLong() shl 16) or
+                            (currentG.roundToInt().toLong() shl 8) or currentB.roundToInt().toLong()
+                        viewModel.updateSettings { it.copy(accentColorArgb = next) }
+                    }
+                    ColorChannelSlider("Green", currentG, Color(0xFF22C55E)) { g ->
+                        val next = (0xFFL shl 24) or (currentR.roundToInt().toLong() shl 16) or
+                            (g.roundToInt().toLong() shl 8) or currentB.roundToInt().toLong()
+                        viewModel.updateSettings { it.copy(accentColorArgb = next) }
+                    }
+                    ColorChannelSlider("Blue", currentB, Color(0xFF3B82F6)) { b ->
+                        val next = (0xFFL shl 24) or (currentR.roundToInt().toLong() shl 16) or
+                            (currentG.roundToInt().toLong() shl 8) or b.roundToInt().toLong()
+                        viewModel.updateSettings { it.copy(accentColorArgb = next) }
+                    }
+                }
+            }
+        }
+
+        // 4. Display, Haptics & Repeat Speed
+        ThemedPanel(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Performance & Controls", fontWeight = FontWeight.Bold, fontFamily = tokens.fontFamily, fontSize = 15.sp)
+
+                SettingToggleRow(
+                    title = "Maximize 120 FPS Animations",
+                    subtitle = "Requests highest display refresh rate (90/120 Hz if supported)",
+                    checked = settings.highRefreshRate120Fps,
+                    onCheckedChange = { v -> viewModel.updateSettings { it.copy(highRefreshRate120Fps = v) } }
+                )
+                SettingToggleRow(
+                    title = "Haptic Vibration",
+                    subtitle = "Tactile click on button presses",
+                    checked = settings.hapticsEnabled,
+                    onCheckedChange = { v -> viewModel.updateSettings { it.copy(hapticsEnabled = v) } }
+                )
+                SettingToggleRow(
+                    title = "Keep Screen Awake",
+                    subtitle = "Prevent screen sleep while remote is open",
+                    checked = settings.keepScreenOn,
+                    onCheckedChange = { v -> viewModel.updateSettings { it.copy(keepScreenOn = v) } }
+                )
+
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Hold Repeat Delay: ${settings.repeatDelayMs} ms",
+                    fontSize = 12.sp,
+                    fontFamily = tokens.fontFamily
+                )
+                Slider(
+                    value = settings.repeatDelayMs.toFloat(),
+                    onValueChange = { v -> viewModel.updateSettings { it.copy(repeatDelayMs = v.roundToInt().toLong()) } },
+                    valueRange = 80f..400f
+                )
+
+                Text(
+                    "Hold Repeat Interval: ${settings.repeatPeriodMs} ms",
+                    fontSize = 12.sp,
+                    fontFamily = tokens.fontFamily
+                )
+                Slider(
+                    value = settings.repeatPeriodMs.toFloat(),
+                    onValueChange = { v -> viewModel.updateSettings { it.copy(repeatPeriodMs = v.roundToInt().toLong()) } },
+                    valueRange = 50f..300f
+                )
+            }
+        }
+
+        // 5. Updates & Feedback
+        ThemedPanel(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Updates & Feedback (v${BuildConfig.VERSION_NAME})",
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = tokens.fontFamily,
+                    fontSize = 15.sp
+                )
+                state.updateMessage?.let { msg ->
+                    Text(msg, fontSize = 12.sp, color = tokens.accent)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { viewModel.checkForUpdates() },
+                        enabled = !state.checkingUpdate,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Icon(Icons.Default.SystemUpdate, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (state.checkingUpdate) "Checking..." else "Check Updates", fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val uri = Uri.parse("https://github.com/Shibmagit/caro-tv-remote/issues/new/choose")
+                            context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Icon(Icons.Default.BugReport, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Feedback", fontSize = 12.sp)
+                    }
+                }
+                state.availableRelease?.takeIf { it.isNewer }?.let { rel ->
+                    OutlinedButton(
+                        onClick = {
+                            val target = rel.apkDownloadUrl ?: rel.releaseUrl
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text("Download ${rel.latestTag} APK")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val tokens = LocalRemoteVisualTokens.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.Medium, fontFamily = tokens.fontFamily, fontSize = 13.sp)
+            Text(subtitle, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun ColorChannelSlider(
+    label: String,
+    value: Float,
+    color: Color,
+    onChange: (Float) -> Unit
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "$label ${value.roundToInt()}",
+            color = color,
+            fontSize = 11.sp,
+            fontFamily = FontFamily.Monospace,
+            modifier = Modifier.width(64.dp)
+        )
+        Slider(
+            value = value,
+            onValueChange = onChange,
+            valueRange = 0f..255f,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}

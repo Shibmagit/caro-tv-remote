@@ -1,0 +1,36 @@
+name: Bug Report
+description: Report a bug or connection problem with CARO TV Remote
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: input
+    id: app_version
+    attributes:
+      label: App Version
+      placeholder: e.g. v1.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Control Mode Used
+      options:
+        - Bluetooth
+        - Wi-Fi ADB
+        - IR Blaster
+    validations:
+      required: true
+  - type: input
+    id: phone
+    attributes:
+      label: Phone Model & Android Version
+      placeholder: e.g. Nothing Phone (2), Android 14
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      placeholder: Describe the issue and steps to reproduce it.
+    validations:
+      required: true

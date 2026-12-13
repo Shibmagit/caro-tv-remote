@@ -1,9 +1,15 @@
 package com.uistb.remote
 
 import com.uistb.remote.adb.AdbPacket
+import com.uistb.remote.bt.HidKeyMapper
 import com.uistb.remote.ir.NecIrEncoder
+import com.uistb.remote.model.UiStbButtons
+import com.uistb.remote.update.UpdateChecker
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
 
@@ -37,7 +43,7 @@ class NecIrEncoderTest {
             command = AdbPacket.CMD_CNXN,
             arg0 = 0x01000000,
             arg1 = 4096,
-            payload = "host::uistb-remote\u0000".toByteArray()
+            payload = "host::caro-tv-remote\u0000".toByteArray()
         )
         val encoded = original.encode()
         val decoded = AdbPacket.readFrom(ByteArrayInputStream(encoded))
@@ -45,5 +51,28 @@ class NecIrEncoderTest {
         assertEquals(original.arg0, decoded.arg0)
         assertEquals(original.arg1, decoded.arg1)
         assertArrayEquals(original.payload, decoded.payload)
+    }
+
+    @Test
+    fun mapsBluetoothHidCharactersCorrectly() {
+        assertEquals(0 to 0x04, HidKeyMapper.mapChar('a'))
+        assertEquals(0x02 to 0x04, HidKeyMapper.mapChar('A'))
+        assertEquals(0 to 0x2C, HidKeyMapper.mapChar(' '))
+        assertEquals(0x02 to 0x1F, HidKeyMapper.mapChar('@'))
+    }
+
+    @Test
+    fun mapsSupportedIrTypingCharacters() {
+        assertEquals(UiStbButtons.NUM_5, UiStbButtons.irButtonForChar('5'))
+        assertEquals(UiStbButtons.AT, UiStbButtons.irButtonForChar('@'))
+        assertNull(UiStbButtons.irButtonForChar('a'))
+    }
+
+    @Test
+    fun comparesReleaseVersionsCorrectly() {
+        assertTrue(UpdateChecker.isVersionNewer("v1.2.0", "1.1.0"))
+        assertTrue(UpdateChecker.isVersionNewer("1.1.1", "1.1.0"))
+        assertFalse(UpdateChecker.isVersionNewer("v1.1.0", "1.1.0"))
+        assertFalse(UpdateChecker.isVersionNewer("v1.0.0", "1.1.0"))
     }
 }

@@ -1,0 +1,17 @@
+name: Feature / Theme / Box Code Request
+description: Request a new theme, feature, or support for another CARO TV box model
+title: "[Request]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like added?
+      placeholder: Describe the feature, theme idea, or missing remote button.
+    validations:
+      required: true
+  - type: input
+    id: box_model
+    attributes:
+      label: CARO TV Box Model (optional)
+      placeholder: e.g. UiSTB-20F
