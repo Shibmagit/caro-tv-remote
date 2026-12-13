@@ -11,7 +11,7 @@
 ## Download & Install (CARO TV Users)
 
 1. Tap **[Download Latest APK](https://github.com/Shibmagit/caro-tv-remote/releases/latest)** and download `CARO-TV-Remote.apk`.
-2. Open the downloaded file on your Android phone and allow **Install unknown apps** if prompted.
+2. Open the downloaded file on your Android phone and allow **Install unknown apps** if prompted. *(If upgrading from an older unsigned/debug `v1.0.0` build, uninstall it once before installing the signed `v1.1.0+` release; future updates will install smoothly over it.)*
 3. Open **CARO TV Remote** and choose one of the 3 control modes:
    - **Bluetooth** *(Android 9+ phones — fastest wireless, no Wi-Fi or debugging needed)*:
      Turn **Bluetooth ON** on your CARO TV box (**Settings → Bluetooth**), pair your phone with `UiSTB-20F`, then tap the Bluetooth icon in the app.
