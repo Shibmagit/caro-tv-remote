@@ -3,6 +3,7 @@ package com.uistb.remote.ui
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,12 +46,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.uistb.remote.BuildConfig
+import com.uistb.remote.R
 import com.uistb.remote.model.AccentPresets
 import com.uistb.remote.model.AppearanceMode
 import com.uistb.remote.model.ButtonShapeStyle
@@ -476,20 +480,35 @@ fun SettingsTab(
 
         // 6. About & Credits
         ThemedPanel(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    "About CARO TV Remote",
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = tokens.fontFamily,
-                    fontSize = 15.sp
-                )
-                Text(
-                    "Initiated by Shivam",
-                    fontWeight = FontWeight.SemiBold,
-                    fontFamily = tokens.fontFamily,
-                    fontSize = 13.sp,
-                    color = tokens.accent
-                )
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.caro_logo),
+                        contentDescription = "CARO TV Remote Logo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            "About CARO TV Remote",
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = tokens.fontFamily,
+                            fontSize = 15.sp
+                        )
+                        Text(
+                            "Initiated by Shivam",
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = tokens.fontFamily,
+                            fontSize = 13.sp,
+                            color = tokens.accent
+                        )
+                    }
+                }
                 Text(
                     "Version ${BuildConfig.VERSION_NAME} • Open-source remote for CARO TV (UiSTB-20F) under the MIT License.",
                     fontSize = 11.sp,

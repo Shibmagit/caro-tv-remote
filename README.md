@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/caro-tv-logo.jpg" width="148" alt="CARO TV Remote Logo" />
+</p>
+
 # CARO TV Remote
 
 [![Download Latest APK](https://img.shields.io/badge/Download-Latest%20APK-0A84FF?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Shibmagit/caro-tv-remote/releases/latest)
