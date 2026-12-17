@@ -2,6 +2,7 @@ package com.uistb.remote.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -152,7 +153,10 @@ fun CaroRemoteTheme(
     )
     val colorScheme = buildColorScheme(tokens)
 
-    CompositionLocalProvider(LocalRemoteVisualTokens provides tokens) {
+    CompositionLocalProvider(
+        LocalRemoteVisualTokens provides tokens,
+        LocalContentColor provides colorScheme.onBackground
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             content = content
@@ -175,17 +179,17 @@ private fun rememberTokens(
                     isDark = true,
                     accent = accent,
                     onAccent = onAccent,
-                    backgroundBase = if (amoledBlack) Color(0xFF000000) else Color(0xFF05070C),
-                    ambientBlob1 = accent.copy(alpha = 0.30f),
-                    ambientBlob2 = Color(0xFF6366F1).copy(alpha = 0.24f),
-                    ambientBlob3 = Color(0xFF0EA5E9).copy(alpha = 0.20f),
-                    glassFill = Color(0x5212151E),
-                    glassElevatedFill = Color(0x6E161A26),
-                    glassSheenTop = Color(0x46FFFFFF),
-                    glassSheenBottom = Color(0x14FFFFFF),
-                    rimLight = Color(0xB8FFFFFF),
-                    rimDark = Color(0x28FFFFFF),
-                    borderWidth = 0.85.dp,
+                    backgroundBase = if (amoledBlack) Color(0xFF000000) else Color(0xFF04060B),
+                    ambientBlob1 = accent.copy(alpha = 0.42f),
+                    ambientBlob2 = Color(0xFF6366F1).copy(alpha = 0.34f),
+                    ambientBlob3 = Color(0xFF0EA5E9).copy(alpha = 0.28f),
+                    glassFill = Color(0x360C1018),
+                    glassElevatedFill = Color(0x4A101522),
+                    glassSheenTop = Color(0x52FFFFFF),
+                    glassSheenBottom = Color(0x18FFFFFF),
+                    rimLight = Color(0xD8FFFFFF),
+                    rimDark = Color(0x30FFFFFF),
+                    borderWidth = 0.9.dp,
                     cardCornerRadius = 26.dp,
                     buttonCornerRadius = 22.dp,
                     dpadSize = 234.dp,
@@ -404,7 +408,7 @@ private fun buildColorScheme(tokens: RemoteVisualTokens): ColorScheme {
             surface = tokens.backgroundBase,
             onSurface = Color(0xFFF8FAFC),
             surfaceVariant = tokens.glassFill,
-            onSurfaceVariant = Color(0xFFCBD5E1),
+            onSurfaceVariant = Color(0xFFD0DAE8),
             outline = tokens.rimLight
         )
     } else {

@@ -120,7 +120,7 @@ fun AmbientBackdrop(modifier: Modifier = Modifier) {
                 animatedPhase
             }
             val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                Modifier.blur(64.dp)
+                Modifier.blur(44.dp)
             } else {
                 Modifier
             }
@@ -209,12 +209,12 @@ fun ThemedPanel(
 
     val useDynamicGlass = tokens.isGlass && !tokens.reduceDynamicBlur
     val useOpticalLens = useDynamicGlass && tokens.realTimeLiquidGlass && !tokens.glassBetterPerformance
-    val resolvedBlur = (tokens.glassBlurRadiusDp * if (usePageBackdrop) 0.9f else 1.25f).coerceAtLeast(1f).dp
-    val resolvedRefract = (12f * tokens.glassRefractionStrength * if (usePageBackdrop) 1.2f else 0.75f).dp
-    val resolvedDispersion = (2.4f * tokens.glassRefractionStrength * if (usePageBackdrop) 1.2f else 0.7f).dp
+    val resolvedBlur = (tokens.glassBlurRadiusDp * if (usePageBackdrop) 0.55f else 1.1f).coerceAtLeast(1f).dp
+    val resolvedRefract = (15f * tokens.glassRefractionStrength * if (usePageBackdrop) 1.15f else 0.75f).dp
+    val resolvedDispersion = (3.0f * tokens.glassRefractionStrength * if (usePageBackdrop) 1.2f else 0.75f).dp
 
     val surfaceTint = if (useDynamicGlass) {
-        fill.copy(alpha = (fill.alpha * if (usePageBackdrop) 0.78f else 0.64f).coerceIn(0.06f, 0.72f))
+        fill.copy(alpha = (fill.alpha * if (usePageBackdrop) 0.58f else 0.68f).coerceIn(0.05f, 0.70f))
     } else {
         fill
     }
@@ -331,9 +331,9 @@ fun SpringHoldButton(
                 cornerRadius = tokens.buttonCornerRadius,
                 tintColor = tint,
                 usePageBackdrop = false,
-                blurRadius = (tokens.glassBlurRadiusDp * 1.1f).coerceAtLeast(1f).dp,
-                refractDp = (9f * tokens.glassRefractionStrength).dp,
-                dispersionDp = (1.6f * tokens.glassRefractionStrength).dp,
+                blurRadius = (tokens.glassBlurRadiusDp * 0.9f).coerceAtLeast(1f).dp,
+                refractDp = (13f * tokens.glassRefractionStrength).dp,
+                dispersionDp = (2.2f * tokens.glassRefractionStrength).dp,
                 enableOpticalLens = useOpticalLens,
                 enabled = useDynamicGlass
             )

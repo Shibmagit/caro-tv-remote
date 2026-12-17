@@ -103,6 +103,12 @@ fun Modifier.liveLiquidGlass(
     val refractPx = with(density) { refractDp.toPx() }
     val dispersionPx = with(density) { dispersionDp.toPx() }
     val safeZoom = zoomScale.coerceIn(1.0f, 1.35f)
+    // Extra capture margin lets edge blur & lens refraction sample real surrounding pixels without clamp streaks
+    val marginPx = if (enableOpticalLens) {
+        (refractPx * 0.65f + blurPx).roundToInt().coerceIn(8, 56)
+    } else {
+        blurPx.roundToInt().coerceIn(4, 32)
+    }
 
     val glassLayer = rememberGraphicsLayer()
     var selfCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -133,8 +139,10 @@ fun Modifier.liveLiquidGlass(
             }
             val w = size.width.roundToInt().coerceAtLeast(1)
             val h = size.height.roundToInt().coerceAtLeast(1)
-            val intSize = IntSize(w, h)
-            val key = "$w,$h,$blurPx,$radiusPx,$refractPx,$dispersionPx,$safeZoom,$enableOpticalLens"
+            val recW = w + marginPx * 2
+            val recH = h + marginPx * 2
+            val intSize = IntSize(recW, recH)
+            val key = "$w,$h,$marginPx,$blurPx,$radiusPx,$refractPx,$dispersionPx,$safeZoom,$enableOpticalLens"
 
             if (key != lastKey || glassLayer.renderEffect == null) {
                 lastKey = key
@@ -148,6 +156,7 @@ fun Modifier.liveLiquidGlass(
                         baseEffect = baseBlurAndColor,
                         width = w.toFloat(),
                         height = h.toFloat(),
+                        margin = marginPx.toFloat(),
                         radiusPx = radiusPx,
                         refractPx = refractPx,
                         dispersionPx = dispersionPx,
@@ -159,12 +168,15 @@ fun Modifier.liveLiquidGlass(
                 glassLayer.renderEffect = androidEffect.asComposeRenderEffect()
             }
 
+            val m = marginPx.toFloat()
             glassLayer.record(this, layoutDirection, intSize) {
-                translate(-relativeOffset.x, -relativeOffset.y) {
+                translate(m - relativeOffset.x, m - relativeOffset.y) {
                     drawLayer(backdropLayer)
                 }
             }
-            drawLayer(glassLayer)
+            translate(-m, -m) {
+                drawLayer(glassLayer)
+            }
             drawRect(color = tintColor)
         }
 }
@@ -242,12 +254,14 @@ private fun buildLensChainEffect(
     baseEffect: AndroidRenderEffect,
     width: Float,
     height: Float,
+    margin: Float,
     radiusPx: Float,
     refractPx: Float,
     dispersionPx: Float,
     zoomScale: Float
 ): AndroidRenderEffect {
     shader.setFloatUniform("size", width, height)
+    shader.setFloatUniform("margin", margin)
     shader.setFloatUniform("radius", radiusPx)
     shader.setFloatUniform("refractStrength", refractPx)
     shader.setFloatUniform("dispersion", dispersionPx)
@@ -259,6 +273,7 @@ private fun buildLensChainEffect(
 private const val LIQUID_LENS_AGSL = """
 uniform shader content;
 uniform float2 size;
+uniform float margin;
 uniform float radius;
 uniform float refractStrength;
 uniform float dispersion;
@@ -271,41 +286,46 @@ float sdRoundedBox(float2 p, float2 b, float r) {
 
 half4 main(float2 fragCoord) {
     float2 halfSize = max(size * 0.5, float2(1.0));
+    float2 center = float2(margin) + halfSize;
     float r = min(radius, min(halfSize.x, halfSize.y));
-    float2 p = fragCoord - halfSize;
+    float2 p = fragCoord - center;
     float d = sdRoundedBox(p, halfSize, r);
 
-    // Exact SDF perimeter normal for authentic capsule/pill bevel bending
+    if (d > 2.5) {
+        return content.eval(fragCoord);
+    }
+
+    // Exact SDF perimeter normal for authentic capsule/pill bevel refraction
     float eps = 1.5;
     float nx = sdRoundedBox(p + float2(eps, 0.0), halfSize, r) - sdRoundedBox(p - float2(eps, 0.0), halfSize, r);
     float ny = sdRoundedBox(p + float2(0.0, eps), halfSize, r) - sdRoundedBox(p - float2(0.0, eps), halfSize, r);
     float2 normal = normalize(float2(nx, ny) + float2(0.0001));
 
-    // Rounded glass meniscus profile: strong inward bend near rim, flat clear core
-    float edgeBand = clamp(min(halfSize.x, halfSize.y) * 0.55, 14.0, 42.0);
+    // Curved convex bevel: intense light bending along outer 18..52px glass rim, crisp interior
+    float edgeBand = clamp(min(halfSize.x, halfSize.y) * 0.62, 16.0, 52.0);
     float rimProgress = clamp(1.0 - (-d / edgeBand), 0.0, 1.0);
     float curve = rimProgress * rimProgress;
 
-    float2 zoomedCoord = halfSize + (p / max(zoomScale, 1.0));
+    float2 zoomedCoord = center + (p / max(zoomScale, 1.0));
     float2 uv = zoomedCoord - normal * (curve * refractStrength);
 
-    // Chromatic aberration concentrated around the curved lens perimeter
-    float2 maxCoord = max(size - float2(0.5), float2(0.5));
+    // Chromatic prism dispersion concentrated on the curved glass bevel
+    float2 totalMax = max(size + float2(margin * 2.0) - float2(0.5), float2(0.5));
     float2 dispVec = normal * (curve * dispersion);
-    half4 cR = content.eval(clamp(uv - dispVec, float2(0.5), maxCoord));
-    half4 cG = content.eval(clamp(uv, float2(0.5), maxCoord));
-    half4 cB = content.eval(clamp(uv + dispVec, float2(0.5), maxCoord));
+    half4 cR = content.eval(clamp(uv - dispVec, float2(0.5), totalMax));
+    half4 cG = content.eval(clamp(uv, float2(0.5), totalMax));
+    half4 cB = content.eval(clamp(uv + dispVec, float2(0.5), totalMax));
 
-    // Dual-arc studio diagonal highlight (top-left bright, bottom-right subtle bounce)
+    // High-contrast studio dual-arc Fresnel rim + subtle inner bezel caustic
     float diag = dot(normal, float2(-0.7071, -0.7071));
-    float arcWeight = pow(abs(diag), 2.0) * (diag > 0.0 ? 1.0 : 0.55);
-    float rimLine = 1.0 - smoothstep(0.0, 2.8, abs(d));
-    float glare = (rimLine * 0.28 + curve * 0.11) * (0.25 + 0.75 * arcWeight);
+    float arcWeight = pow(abs(diag), 1.8) * (diag > 0.0 ? 1.0 : 0.62);
+    float rimBand = 1.0 - smoothstep(0.0, 3.6, abs(d));
+    float specular = rimBand * (0.14 + 0.56 * arcWeight) + curve * 0.14 * (0.25 + 0.75 * arcWeight);
 
     return half4(
-        clamp(float(cR.r) + glare, 0.0, 1.0),
-        clamp(float(cG.g) + glare, 0.0, 1.0),
-        clamp(float(cB.b) + glare, 0.0, 1.0),
+        clamp(float(cR.r) + specular, 0.0, 1.0),
+        clamp(float(cG.g) + specular, 0.0, 1.0),
+        clamp(float(cB.b) + specular, 0.0, 1.0),
         float(cG.a)
     );
 }

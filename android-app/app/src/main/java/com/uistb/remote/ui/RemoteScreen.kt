@@ -1639,10 +1639,11 @@ private fun FloatingBottomDock(
                             Icon(
                                 icon,
                                 contentDescription = title,
-                                tint = if (selected) {
-                                    if (tokens.isGlass && tokens.isDark) Color.White else tokens.accent
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                tint = when {
+                                    selected && tokens.isGlass && tokens.isDark -> Color.White
+                                    selected -> tokens.accent
+                                    tokens.isDark -> Color(0xC8FFFFFF)
+                                    else -> Color(0xFF334155)
                                 },
                                 modifier = Modifier.size(19.dp)
                             )
@@ -1651,10 +1652,11 @@ private fun FloatingBottomDock(
                                 fontSize = 10.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 fontFamily = tokens.fontFamily,
-                                color = if (selected) {
-                                    if (tokens.isGlass && tokens.isDark) Color.White else tokens.accent
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                color = when {
+                                    selected && tokens.isGlass && tokens.isDark -> Color.White
+                                    selected -> tokens.accent
+                                    tokens.isDark -> Color(0xC8FFFFFF)
+                                    else -> Color(0xFF334155)
                                 },
                                 maxLines = 1
                             )
@@ -1694,9 +1696,9 @@ private fun FloatingBottomDock(
                         tintColor = Color.White.copy(alpha = if (tokens.isDark) 0.05f else 0.12f),
                         explicitBackdropLayer = dockUnderlayLayer,
                         explicitRootCoords = dockRootCoords,
-                        blurRadius = (1.6f * (1f + 0.4f * lensExpand)).dp,
-                        refractDp = (20f * tokens.glassRefractionStrength * lensExpand).dp,
-                        dispersionDp = (4.2f * tokens.glassRefractionStrength * lensExpand).dp,
+                        blurRadius = (1.4f * (1f + 0.35f * lensExpand)).dp,
+                        refractDp = (26f * tokens.glassRefractionStrength * lensExpand).dp,
+                        dispersionDp = (5.2f * tokens.glassRefractionStrength * lensExpand).dp,
                         zoomScale = 1f + 0.18f * lensExpand,
                         saturation = 1.65f,
                         enableOpticalLens = true,
