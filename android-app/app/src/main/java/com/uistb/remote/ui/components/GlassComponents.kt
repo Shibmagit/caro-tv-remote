@@ -104,16 +104,21 @@ fun AmbientBackdrop(modifier: Modifier = Modifier) {
             .background(tokens.backgroundBase)
     ) {
         if (tokens.isGlass) {
-            val transition = rememberInfiniteTransition(label = "liquid_orbs")
-            val phase by transition.animateFloat(
-                initialValue = 0f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 16000, easing = LinearEasing),
-                    repeatMode = RepeatMode.Reverse
-                ),
-                label = "orb_phase"
-            )
+            val phase = if (tokens.reduceAnimation) {
+                0.35f
+            } else {
+                val transition = rememberInfiniteTransition(label = "liquid_orbs")
+                val animatedPhase by transition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 16000, easing = LinearEasing),
+                        repeatMode = RepeatMode.Reverse
+                    ),
+                    label = "orb_phase"
+                )
+                animatedPhase
+            }
             val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 Modifier.blur(64.dp)
             } else {
@@ -202,19 +207,25 @@ fun ThemedPanel(
         Brush.linearGradient(colors = listOf(tokens.rimLight, tokens.rimDark))
     }
 
-    val surfaceTint = if (tokens.isGlass) {
-        fill.copy(alpha = (fill.alpha * if (usePageBackdrop) 0.85f else 0.72f).coerceIn(0.08f, 0.75f))
+    val useDynamicGlass = tokens.isGlass && !tokens.reduceDynamicBlur
+    val useOpticalLens = useDynamicGlass && tokens.realTimeLiquidGlass && !tokens.glassBetterPerformance
+    val resolvedBlur = (tokens.glassBlurRadiusDp * if (usePageBackdrop) 0.9f else 1.25f).coerceAtLeast(1f).dp
+    val resolvedRefract = (12f * tokens.glassRefractionStrength * if (usePageBackdrop) 1.2f else 0.75f).dp
+    val resolvedDispersion = (2.4f * tokens.glassRefractionStrength * if (usePageBackdrop) 1.2f else 0.7f).dp
+
+    val surfaceTint = if (useDynamicGlass) {
+        fill.copy(alpha = (fill.alpha * if (usePageBackdrop) 0.78f else 0.64f).coerceIn(0.06f, 0.72f))
     } else {
         fill
     }
 
     val elevationModifier = if (tokens.isGlass && usePageBackdrop) {
         Modifier.shadow(
-            elevation = 16.dp,
+            elevation = 18.dp,
             shape = resolvedShape,
             clip = false,
-            ambientColor = Color.Black.copy(alpha = 0.45f),
-            spotColor = Color.Black.copy(alpha = 0.45f)
+            ambientColor = Color.Black.copy(alpha = 0.55f),
+            spotColor = Color.Black.copy(alpha = 0.55f)
         )
     } else {
         Modifier
@@ -228,18 +239,20 @@ fun ThemedPanel(
                 cornerRadius = resolvedCorner,
                 tintColor = surfaceTint,
                 usePageBackdrop = usePageBackdrop,
-                blurRadius = if (usePageBackdrop) 20.dp else 14.dp,
-                refractDp = if (usePageBackdrop) 14.dp else 9.dp,
-                enabled = tokens.isGlass
+                blurRadius = resolvedBlur,
+                refractDp = resolvedRefract,
+                dispersionDp = resolvedDispersion,
+                enableOpticalLens = useOpticalLens,
+                enabled = useDynamicGlass
             )
             .then(
-                if (!tokens.isGlass) {
+                if (!useDynamicGlass) {
                     Modifier.clip(resolvedShape).background(fill)
                 } else {
                     Modifier.background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                tokens.glassSheenTop.copy(alpha = (tokens.glassSheenTop.alpha * 0.45f).coerceAtMost(0.42f)),
+                                tokens.glassSheenTop.copy(alpha = (tokens.glassSheenTop.alpha * 0.40f).coerceAtMost(0.36f)),
                                 Color.Transparent,
                                 tokens.glassSheenBottom.copy(alpha = 0.14f)
                             )
@@ -298,8 +311,11 @@ fun SpringHoldButton(
         Brush.linearGradient(listOf(activeRim, tokens.rimDark))
     }
 
-    val tint = if (tokens.isGlass) {
-        fill.copy(alpha = (fill.alpha * 0.78f + 0.16f * bloomAlpha).coerceAtMost(0.92f))
+    val useDynamicGlass = tokens.isGlass && !tokens.reduceDynamicBlur
+    val useOpticalLens = useDynamicGlass && tokens.realTimeLiquidGlass && !tokens.glassBetterPerformance
+
+    val tint = if (useDynamicGlass) {
+        fill.copy(alpha = (fill.alpha * 0.75f + 0.18f * bloomAlpha).coerceAtMost(0.92f))
     } else {
         fill
     }
@@ -315,12 +331,14 @@ fun SpringHoldButton(
                 cornerRadius = tokens.buttonCornerRadius,
                 tintColor = tint,
                 usePageBackdrop = false,
-                blurRadius = 12.dp,
-                refractDp = 10.dp,
-                enabled = tokens.isGlass
+                blurRadius = (tokens.glassBlurRadiusDp * 1.1f).coerceAtLeast(1f).dp,
+                refractDp = (9f * tokens.glassRefractionStrength).dp,
+                dispersionDp = (1.6f * tokens.glassRefractionStrength).dp,
+                enableOpticalLens = useOpticalLens,
+                enabled = useDynamicGlass
             )
             .then(
-                if (!tokens.isGlass) {
+                if (!useDynamicGlass) {
                     Modifier.clip(resolvedShape).background(
                         if (pressed) fill.copy(alpha = (fill.alpha * 0.85f).coerceAtLeast(0.15f)) else fill
                     )
@@ -328,7 +346,7 @@ fun SpringHoldButton(
                     Modifier.background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                tokens.glassSheenTop.copy(alpha = 0.25f + 0.20f * bloomAlpha),
+                                tokens.glassSheenTop.copy(alpha = 0.22f + 0.20f * bloomAlpha),
                                 Color.Transparent
                             )
                         )

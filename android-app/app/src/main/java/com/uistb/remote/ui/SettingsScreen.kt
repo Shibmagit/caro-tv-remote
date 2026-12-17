@@ -27,10 +27,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Animation
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BlurOn
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -48,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -135,26 +142,130 @@ fun SettingsTab(
             }
         }
 
-        // 2. Light / Dark / System + AMOLED
+        // 2. Appearance & Liquid Glass Controls
         ThemedPanel(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Appearance", fontWeight = FontWeight.Bold, fontFamily = tokens.fontFamily, fontSize = 15.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AppearanceMode.entries.forEach { mode ->
-                        FilterChip(
-                            selected = settings.appearanceMode == mode,
-                            onClick = { viewModel.updateSettings { it.copy(appearanceMode = mode) } },
-                            label = { Text(mode.displayName, fontFamily = tokens.fontFamily) },
-                            modifier = Modifier.weight(1f)
-                        )
+
+                // Segmented System / Light / Dark capsule
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(50))
+                        .background(if (tokens.isDark) Color(0x1FFFFFFF) else Color(0x14000000))
+                        .padding(4.dp)
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        AppearanceMode.entries.forEach { mode ->
+                            val selected = settings.appearanceMode == mode
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(
+                                        if (selected) {
+                                            if (tokens.isDark) Color(0x3DFFFFFF) else Color.White
+                                        } else Color.Transparent
+                                    )
+                                    .clickable { viewModel.updateSettings { it.copy(appearanceMode = mode) } }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    mode.displayName,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    fontFamily = tokens.fontFamily,
+                                    color = if (selected) MaterialTheme.colorScheme.onSurface
+                                    else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
+
                 SettingToggleRow(
-                    title = "AMOLED Pure Black (Dark mode)",
-                    subtitle = "Deepest black background for OLED screens",
+                    title = "AMOLED Pure Black",
+                    subtitle = "Deepest pure-black canvas in Dark mode",
+                    icon = Icons.Default.Contrast,
                     checked = settings.amoledBlack,
                     onCheckedChange = { v -> viewModel.updateSettings { it.copy(amoledBlack = v) } }
                 )
+
+                if (settings.themeStyle == ThemeStyle.LIQUID_GLASS) {
+                    SettingToggleRow(
+                        title = "Reduce animation",
+                        subtitle = "Freezes the ambient backdrop gradient instead of drifting",
+                        icon = Icons.Default.Animation,
+                        checked = settings.reduceAnimation,
+                        onCheckedChange = { v -> viewModel.updateSettings { it.copy(reduceAnimation = v) } }
+                    )
+                    SettingToggleRow(
+                        title = "Reduce dynamic blur",
+                        subtitle = "Swaps frosted glass blur for clean solid fills across the app",
+                        icon = Icons.Default.WaterDrop,
+                        checked = settings.reduceDynamicBlur,
+                        onCheckedChange = { v -> viewModel.updateSettings { it.copy(reduceDynamicBlur = v) } }
+                    )
+                    SettingToggleRow(
+                        title = "Liquid Glass",
+                        subtitle = "Real optical lens refraction & chromatic rim on dock (Android 12/13+; uses more GPU)",
+                        icon = Icons.Default.AutoAwesome,
+                        checked = settings.realTimeLiquidGlass,
+                        onCheckedChange = { v -> viewModel.updateSettings { it.copy(realTimeLiquidGlass = v) } }
+                    )
+                    SettingToggleRow(
+                        title = "Better Performance for Glass",
+                        subtitle = "Lighter blur pass without multi-sample lens shader",
+                        icon = Icons.Default.Speed,
+                        checked = settings.glassBetterPerformance,
+                        onCheckedChange = { v -> viewModel.updateSettings { it.copy(glassBetterPerformance = v) } }
+                    )
+                    SettingToggleRow(
+                        title = "Progressive Blur",
+                        subtitle = "Soft gradient blur fade behind the floating top bar and dock",
+                        icon = Icons.Default.BlurOn,
+                        checked = settings.progressiveBlur,
+                        onCheckedChange = { v -> viewModel.updateSettings { it.copy(progressiveBlur = v) } }
+                    )
+
+                    Text(
+                        "Glass Opacity: ${(settings.glassIntensity * 100).roundToInt()}%",
+                        fontSize = 12.sp,
+                        fontFamily = tokens.fontFamily
+                    )
+                    Slider(
+                        value = settings.glassIntensity,
+                        onValueChange = { v -> viewModel.updateSettings { it.copy(glassIntensity = v) } },
+                        valueRange = 0.4f..1.6f
+                    )
+
+                    if (!settings.reduceDynamicBlur) {
+                        Text(
+                            "Glass Blur Strength: ${settings.glassBlurRadiusDp.roundToInt()} dp",
+                            fontSize = 12.sp,
+                            fontFamily = tokens.fontFamily
+                        )
+                        Slider(
+                            value = settings.glassBlurRadiusDp,
+                            onValueChange = { v -> viewModel.updateSettings { it.copy(glassBlurRadiusDp = v) } },
+                            valueRange = 2f..20f
+                        )
+                    }
+
+                    if (settings.realTimeLiquidGlass && !settings.reduceDynamicBlur && !settings.glassBetterPerformance) {
+                        Text(
+                            "Optical Lens Refraction: ${"%.2f".format(settings.glassRefractionStrength)}x",
+                            fontSize = 12.sp,
+                            fontFamily = tokens.fontFamily
+                        )
+                        Slider(
+                            value = settings.glassRefractionStrength,
+                            onValueChange = { v -> viewModel.updateSettings { it.copy(glassRefractionStrength = v) } },
+                            valueRange = 0.35f..1.9f
+                        )
+                    }
+                }
 
                 Text("Button Shape", fontWeight = FontWeight.Medium, fontFamily = tokens.fontFamily, fontSize = 13.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -166,19 +277,6 @@ fun SettingsTab(
                             modifier = Modifier.weight(1f)
                         )
                     }
-                }
-
-                if (settings.themeStyle == ThemeStyle.LIQUID_GLASS) {
-                    Text(
-                        "Liquid Glass Opacity: ${(settings.glassIntensity * 100).roundToInt()}%",
-                        fontSize = 12.sp,
-                        fontFamily = tokens.fontFamily
-                    )
-                    Slider(
-                        value = settings.glassIntensity,
-                        onValueChange = { v -> viewModel.updateSettings { it.copy(glassIntensity = v) } },
-                        valueRange = 0.4f..1.6f
-                    )
                 }
             }
         }
@@ -552,17 +650,28 @@ private fun SettingToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    icon: ImageVector? = null
 ) {
     val tokens = LocalRemoteVisualTokens.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (icon != null) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(Modifier.width(12.dp))
+        }
         Column(modifier = Modifier.weight(1f)) {
             Text(title, fontWeight = FontWeight.Medium, fontFamily = tokens.fontFamily, fontSize = 13.sp)
             Text(subtitle, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        Spacer(Modifier.width(8.dp))
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

@@ -18,10 +18,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -57,28 +61,33 @@ fun Modifier.captureGlassBackdrop(
     }
 
 /**
- * Samples [backdropLayer] behind this surface, applies Gaussian blur + saturation vibrancy
- * (API 31+) and rounded-box SDF edge lens refraction + dispersion via AGSL (API 33+).
+ * Samples backdrop behind this surface, applies Gaussian blur + saturation vibrancy
+ * (API 31+) and true SDF rounded-box lens refraction, optical zoom, chromatic rim
+ * dispersion, and studio diagonal glare via AGSL (API 33+).
  */
 fun Modifier.liveLiquidGlass(
     shape: Shape,
     cornerRadius: Dp,
     tintColor: Color,
     usePageBackdrop: Boolean = false,
-    blurRadius: Dp = 18.dp,
-    refractDp: Dp = 12.dp,
-    dispersionDp: Dp = 1.6.dp,
-    saturation: Float = 1.40f,
+    explicitBackdropLayer: GraphicsLayer? = null,
+    explicitRootCoords: LayoutCoordinates? = null,
+    blurRadius: Dp = 8.dp,
+    refractDp: Dp = 14.dp,
+    dispersionDp: Dp = 2.6.dp,
+    zoomScale: Float = 1.0f,
+    saturation: Float = 1.45f,
+    enableOpticalLens: Boolean = true,
     enabled: Boolean = true
 ): Modifier = composed {
     if (!enabled) return@composed this
 
-    val backdropLayer = if (usePageBackdrop) {
+    val backdropLayer = explicitBackdropLayer ?: if (usePageBackdrop) {
         LocalPageBackdropLayer.current ?: LocalAmbientBackdropLayer.current
     } else {
         LocalAmbientBackdropLayer.current
     }
-    val rootCoords = if (usePageBackdrop) {
+    val rootCoords = explicitRootCoords ?: if (usePageBackdrop) {
         LocalPageRootCoords.current ?: LocalAmbientRootCoords.current
     } else {
         LocalAmbientRootCoords.current
@@ -89,20 +98,21 @@ fun Modifier.liveLiquidGlass(
     }
 
     val density = LocalDensity.current
-    val blurPx = with(density) { blurRadius.toPx() }.coerceAtLeast(1f)
+    val blurPx = with(density) { blurRadius.toPx() }.coerceAtLeast(0.5f)
     val radiusPx = with(density) { cornerRadius.toPx() }
     val refractPx = with(density) { refractDp.toPx() }
     val dispersionPx = with(density) { dispersionDp.toPx() }
+    val safeZoom = zoomScale.coerceIn(1.0f, 1.35f)
 
     val glassLayer = rememberGraphicsLayer()
     var selfCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var lastSize by remember { mutableStateOf(IntSize.Zero) }
+    var lastKey by remember { mutableStateOf("") }
 
     val baseBlurAndColor = remember(blurPx, saturation) {
         buildVibrancyBlurEffect(blurPx, saturation)
     }
-    val runtimeShader = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    val runtimeShader = remember(enableOpticalLens) {
+        if (enableOpticalLens && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             runCatching { RuntimeShader(LIQUID_LENS_AGSL) }.getOrNull()
         } else {
             null
@@ -124,10 +134,15 @@ fun Modifier.liveLiquidGlass(
             val w = size.width.roundToInt().coerceAtLeast(1)
             val h = size.height.roundToInt().coerceAtLeast(1)
             val intSize = IntSize(w, h)
+            val key = "$w,$h,$blurPx,$radiusPx,$refractPx,$dispersionPx,$safeZoom,$enableOpticalLens"
 
-            if (intSize != lastSize || glassLayer.renderEffect == null) {
-                lastSize = intSize
-                val androidEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && runtimeShader != null) {
+            if (key != lastKey || glassLayer.renderEffect == null) {
+                lastKey = key
+                val androidEffect = if (
+                    enableOpticalLens &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    runtimeShader != null
+                ) {
                     buildLensChainEffect(
                         shader = runtimeShader,
                         baseEffect = baseBlurAndColor,
@@ -135,7 +150,8 @@ fun Modifier.liveLiquidGlass(
                         height = h.toFloat(),
                         radiusPx = radiusPx,
                         refractPx = refractPx,
-                        dispersionPx = dispersionPx
+                        dispersionPx = dispersionPx,
+                        zoomScale = safeZoom
                     )
                 } else {
                     baseBlurAndColor
@@ -150,6 +166,65 @@ fun Modifier.liveLiquidGlass(
             }
             drawLayer(glassLayer)
             drawRect(color = tintColor)
+        }
+}
+
+/**
+ * Renders a soft vertical progressive blur mask of [LocalPageBackdropLayer] underneath
+ * floating top or bottom chrome bars (API 31+).
+ */
+fun Modifier.progressiveBlurStrip(
+    isTop: Boolean,
+    blurRadius: Dp = 12.dp,
+    enabled: Boolean = true
+): Modifier = composed {
+    if (!enabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return@composed this
+    val pageLayer = LocalPageBackdropLayer.current ?: return@composed this
+    val rootCoords = LocalPageRootCoords.current
+    val density = LocalDensity.current
+    val blurPx = with(density) { blurRadius.toPx() }.coerceAtLeast(1f)
+    val blurLayer = rememberGraphicsLayer()
+    var selfCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var lastSize by remember { mutableStateOf(IntSize.Zero) }
+
+    val blurEffect = remember(blurPx) {
+        AndroidRenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)
+            .asComposeRenderEffect()
+    }
+
+    this
+        .onGloballyPositioned { selfCoords = it }
+        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+            val sc = selfCoords
+            val rel = if (rootCoords != null && rootCoords.isAttached && sc != null && sc.isAttached) {
+                rootCoords.localPositionOf(sc, Offset.Zero)
+            } else {
+                Offset.Zero
+            }
+            val w = size.width.roundToInt().coerceAtLeast(1)
+            val h = size.height.roundToInt().coerceAtLeast(1)
+            val intSize = IntSize(w, h)
+            if (intSize != lastSize || blurLayer.renderEffect == null) {
+                lastSize = intSize
+                blurLayer.renderEffect = blurEffect
+            }
+            blurLayer.record(this, layoutDirection, intSize) {
+                translate(-rel.x, -rel.y) {
+                    drawLayer(pageLayer)
+                }
+            }
+            drawLayer(blurLayer)
+            val maskColors = if (isTop) {
+                listOf(Color.Black, Color.Black.copy(alpha = 0.85f), Color.Transparent)
+            } else {
+                listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f), Color.Black)
+            }
+            drawRect(
+                brush = Brush.verticalGradient(colors = maskColors),
+                blendMode = BlendMode.DstIn
+            )
+            drawContent()
         }
 }
 
@@ -169,12 +244,14 @@ private fun buildLensChainEffect(
     height: Float,
     radiusPx: Float,
     refractPx: Float,
-    dispersionPx: Float
+    dispersionPx: Float,
+    zoomScale: Float
 ): AndroidRenderEffect {
     shader.setFloatUniform("size", width, height)
     shader.setFloatUniform("radius", radiusPx)
     shader.setFloatUniform("refractStrength", refractPx)
     shader.setFloatUniform("dispersion", dispersionPx)
+    shader.setFloatUniform("zoomScale", zoomScale)
     val lensEffect = AndroidRenderEffect.createRuntimeShaderEffect(shader, "content")
     return AndroidRenderEffect.createChainEffect(lensEffect, baseEffect)
 }
@@ -185,6 +262,7 @@ uniform float2 size;
 uniform float radius;
 uniform float refractStrength;
 uniform float dispersion;
+uniform float zoomScale;
 
 float sdRoundedBox(float2 p, float2 b, float r) {
     float2 q = abs(p) - b + float2(r);
@@ -197,28 +275,37 @@ half4 main(float2 fragCoord) {
     float2 p = fragCoord - halfSize;
     float d = sdRoundedBox(p, halfSize, r);
 
-    float edgeBand = clamp(min(halfSize.x, halfSize.y) * 0.48, 12.0, 34.0);
-    float t = clamp(1.0 - (-d / edgeBand), 0.0, 1.0);
-    float curve = t * t * (3.0 - 2.0 * t);
+    // Exact SDF perimeter normal for authentic capsule/pill bevel bending
+    float eps = 1.5;
+    float nx = sdRoundedBox(p + float2(eps, 0.0), halfSize, r) - sdRoundedBox(p - float2(eps, 0.0), halfSize, r);
+    float ny = sdRoundedBox(p + float2(0.0, eps), halfSize, r) - sdRoundedBox(p - float2(0.0, eps), halfSize, r);
+    float2 normal = normalize(float2(nx, ny) + float2(0.0001));
 
-    float2 grad = normalize(p + float2(0.0001));
-    float2 uv = fragCoord - grad * (curve * refractStrength);
+    // Rounded glass meniscus profile: strong inward bend near rim, flat clear core
+    float edgeBand = clamp(min(halfSize.x, halfSize.y) * 0.55, 14.0, 42.0);
+    float rimProgress = clamp(1.0 - (-d / edgeBand), 0.0, 1.0);
+    float curve = rimProgress * rimProgress;
 
+    float2 zoomedCoord = halfSize + (p / max(zoomScale, 1.0));
+    float2 uv = zoomedCoord - normal * (curve * refractStrength);
+
+    // Chromatic aberration concentrated around the curved lens perimeter
     float2 maxCoord = max(size - float2(0.5), float2(0.5));
-    float2 uvR = clamp(uv + grad * (curve * dispersion), float2(0.5), maxCoord);
-    float2 uvG = clamp(uv, float2(0.5), maxCoord);
-    float2 uvB = clamp(uv - grad * (curve * dispersion), float2(0.5), maxCoord);
+    float2 dispVec = normal * (curve * dispersion);
+    half4 cR = content.eval(clamp(uv - dispVec, float2(0.5), maxCoord));
+    half4 cG = content.eval(clamp(uv, float2(0.5), maxCoord));
+    half4 cB = content.eval(clamp(uv + dispVec, float2(0.5), maxCoord));
 
-    half4 cR = content.eval(uvR);
-    half4 cG = content.eval(uvG);
-    half4 cB = content.eval(uvB);
+    // Dual-arc studio diagonal highlight (top-left bright, bottom-right subtle bounce)
+    float diag = dot(normal, float2(-0.7071, -0.7071));
+    float arcWeight = pow(abs(diag), 2.0) * (diag > 0.0 ? 1.0 : 0.55);
+    float rimLine = 1.0 - smoothstep(0.0, 2.8, abs(d));
+    float glare = (rimLine * 0.28 + curve * 0.11) * (0.25 + 0.75 * arcWeight);
 
-    float topLeft = clamp((-p.x / halfSize.x - p.y / halfSize.y) * 0.5 + 0.5, 0.0, 1.0);
-    float sheen = curve * 0.14 * (0.35 + 0.65 * topLeft);
     return half4(
-        clamp(float(cR.r) + sheen, 0.0, 1.0),
-        clamp(float(cG.g) + sheen, 0.0, 1.0),
-        clamp(float(cB.b) + sheen, 0.0, 1.0),
+        clamp(float(cR.r) + glare, 0.0, 1.0),
+        clamp(float(cG.g) + glare, 0.0, 1.0),
+        clamp(float(cB.b) + glare, 0.0, 1.0),
         float(cG.a)
     );
 }

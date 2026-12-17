@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -21,6 +22,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -96,6 +99,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -103,10 +107,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -132,7 +140,10 @@ import com.uistb.remote.ui.components.ThemedPanel
 import com.uistb.remote.ui.components.TouchpadCard
 import com.uistb.remote.ui.components.VoiceListeningDialog
 import com.uistb.remote.ui.components.captureGlassBackdrop
+import com.uistb.remote.ui.components.liveLiquidGlass
+import com.uistb.remote.ui.components.progressiveBlurStrip
 import com.uistb.remote.ui.theme.LocalRemoteVisualTokens
+import kotlin.math.roundToInt
 
 @Composable
 fun RemoteScreen(viewModel: RemoteViewModel) {
@@ -206,11 +217,12 @@ fun RemoteScreen(viewModel: RemoteViewModel) {
     val pageLayer = rememberGraphicsLayer()
     var ambientCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var pageCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val captureGlassLayers = tokens.isGlass && !tokens.reduceDynamicBlur
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Layer 0: Animated ambient backdrop captured into ambientLayer when Liquid Glass is active
+        // Layer 0: Animated ambient backdrop captured into ambientLayer when dynamic Liquid Glass is active
         Box(
-            modifier = if (tokens.isGlass) {
+            modifier = if (captureGlassLayers) {
                 Modifier
                     .fillMaxSize()
                     .captureGlassBackdrop(ambientLayer) { ambientCoords = it }
@@ -223,11 +235,11 @@ fun RemoteScreen(viewModel: RemoteViewModel) {
 
         // Layer 1: Scrollable page content (samples ambientLayer, captured into pageLayer for floating chrome)
         CompositionLocalProvider(
-            LocalAmbientBackdropLayer provides if (tokens.isGlass) ambientLayer else null,
-            LocalAmbientRootCoords provides if (tokens.isGlass) ambientCoords else null
+            LocalAmbientBackdropLayer provides if (captureGlassLayers) ambientLayer else null,
+            LocalAmbientRootCoords provides if (captureGlassLayers) ambientCoords else null
         ) {
             Box(
-                modifier = if (tokens.isGlass) {
+                modifier = if (captureGlassLayers) {
                     Modifier
                         .fillMaxSize()
                         .captureGlassBackdrop(pageLayer) { pageCoords = it }
@@ -254,13 +266,38 @@ fun RemoteScreen(viewModel: RemoteViewModel) {
             }
         }
 
-        // Layer 2: Overlaid floating glass top bar, transport switcher & bottom dock sampling pageLayer
+        // Layer 2: Progressive blur strips + overlaid floating chrome & interactive bottom dock
         CompositionLocalProvider(
-            LocalAmbientBackdropLayer provides if (tokens.isGlass) ambientLayer else null,
-            LocalAmbientRootCoords provides if (tokens.isGlass) ambientCoords else null,
-            LocalPageBackdropLayer provides if (tokens.isGlass) pageLayer else null,
-            LocalPageRootCoords provides if (tokens.isGlass) pageCoords else null
+            LocalAmbientBackdropLayer provides if (captureGlassLayers) ambientLayer else null,
+            LocalAmbientRootCoords provides if (captureGlassLayers) ambientCoords else null,
+            LocalPageBackdropLayer provides if (captureGlassLayers) pageLayer else null,
+            LocalPageRootCoords provides if (captureGlassLayers) pageCoords else null
         ) {
+            if (captureGlassLayers && tokens.progressiveBlur) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(174.dp)
+                        .align(Alignment.TopCenter)
+                        .progressiveBlurStrip(
+                            isTop = true,
+                            blurRadius = (tokens.glassBlurRadiusDp * 1.4f + 4f).dp,
+                            enabled = true
+                        )
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(126.dp)
+                        .align(Alignment.BottomCenter)
+                        .progressiveBlurStrip(
+                            isTop = false,
+                            blurRadius = (tokens.glassBlurRadiusDp * 1.4f + 4f).dp,
+                            enabled = true
+                        )
+                )
+            }
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -460,9 +497,14 @@ fun RemoteScreen(viewModel: RemoteViewModel) {
             FloatingBottomDock(
                 selectedTab = selectedTab,
                 onSelectTab = { idx ->
-                    viewModel.performButtonHaptic()
-                    selectedTab = idx
+                    if (selectedTab != idx) {
+                        viewModel.performButtonHaptic()
+                        selectedTab = idx
+                    } else {
+                        viewModel.performButtonHaptic()
+                    }
                 },
+                onTickHaptic = { viewModel.performButtonHaptic() },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
@@ -1425,6 +1467,7 @@ private fun TransportSegmentItem(
 private fun FloatingBottomDock(
     selectedTab: Int,
     onSelectTab: (Int) -> Unit,
+    onTickHaptic: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalRemoteVisualTokens.current
@@ -1435,99 +1478,236 @@ private fun FloatingBottomDock(
         Triple(3, "Settings", Icons.Default.Tune)
     )
 
-    ThemedPanel(
-        shape = RoundedCornerShape(30.dp),
-        elevated = true,
-        usePageBackdrop = true,
-        cornerRadiusHint = 30.dp,
+    val useOpticalDroplet = tokens.isGlass &&
+        !tokens.reduceDynamicBlur &&
+        tokens.realTimeLiquidGlass &&
+        !tokens.glassBetterPerformance &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
+    val dockUnderlayLayer = rememberGraphicsLayer()
+    var dockRootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+
+    var isInteracting by remember { mutableStateOf(false) }
+    var dragFloatIndex by remember { mutableFloatStateOf(selectedTab.toFloat()) }
+
+    val targetProgress = if (isInteracting) dragFloatIndex else selectedTab.toFloat()
+    val animatedProgress by animateFloatAsState(
+        targetValue = targetProgress,
+        animationSpec = spring(
+            dampingRatio = if (isInteracting) 0.86f else 0.78f,
+            stiffness = if (isInteracting) 950f else 380f
+        ),
+        label = "dock_pill_progress"
+    )
+    val lensExpand by animateFloatAsState(
+        targetValue = if (isInteracting) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = 0.70f,
+            stiffness = 440f
+        ),
+        label = "dock_lens_expand"
+    )
+
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        contentAlignment = Alignment.CenterStart
     ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 6.dp)
-        ) {
-            val slotWidth = maxWidth / items.size
-            val pillOffset by animateDpAsState(
-                targetValue = slotWidth * selectedTab,
-                animationSpec = spring(
-                    dampingRatio = 0.78f,
-                    stiffness = 380f
-                ),
-                label = "dock_pill_offset"
-            )
+        val rowInnerWidth = (maxWidth - 12.dp).coerceAtLeast(1.dp)
+        val slotWidth = rowInnerWidth / items.size
 
-            // Sliding translucent selection pill
+        // Base Liquid Glass Dock Capsule (captured into dockUnderlayLayer while optical droplet is lifted)
+        val captureModifier = if (useOpticalDroplet) {
+            Modifier.captureGlassBackdrop(dockUnderlayLayer) { dockRootCoords = it }
+        } else {
+            Modifier
+        }
+
+        ThemedPanel(
+            shape = RoundedCornerShape(50),
+            elevated = true,
+            usePageBackdrop = true,
+            cornerRadiusHint = 30.dp,
+            modifier = captureModifier
+                .fillMaxWidth()
+                .pointerInput(items.size) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val widthPx = size.width.toFloat().coerceAtLeast(1f)
+                        val slotPx = widthPx / items.size
+
+                        fun xToFloatIndex(x: Float): Float =
+                            ((x - slotPx * 0.5f) / slotPx).coerceIn(0f, (items.size - 1).toFloat())
+
+                        var currentTab = (down.position.x / slotPx).toInt().coerceIn(0, items.size - 1)
+                        var lastTickTab = currentTab
+                        isInteracting = true
+                        dragFloatIndex = currentTab.toFloat()
+
+                        var activePointer = down.id
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == activePointer }
+                                ?: event.changes.firstOrNull()
+                            if (change == null || !change.pressed) {
+                                if (change != null) {
+                                    currentTab = xToFloatIndex(change.position.x)
+                                        .roundToInt()
+                                        .coerceIn(0, items.size - 1)
+                                }
+                                break
+                            }
+                            activePointer = change.id
+                            if (change.positionChange() != Offset.Zero) {
+                                val nextFloat = xToFloatIndex(change.position.x)
+                                dragFloatIndex = nextFloat
+                                val hovered = nextFloat.roundToInt().coerceIn(0, items.size - 1)
+                                if (hovered != currentTab) {
+                                    currentTab = hovered
+                                    if (hovered != lastTickTab) {
+                                        lastTickTab = hovered
+                                        onTickHaptic()
+                                    }
+                                }
+                                change.consume()
+                            }
+                        }
+                        isInteracting = false
+                        onSelectTab(currentTab)
+                    }
+                }
+        ) {
             Box(
                 modifier = Modifier
-                    .offset(x = pillOffset)
-                    .width(slotWidth)
-                    .height(44.dp)
-                    .padding(horizontal = 2.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(
-                        Brush.verticalGradient(
-                            if (tokens.isGlass) {
-                                listOf(
-                                    tokens.accent.copy(alpha = 0.32f),
-                                    tokens.accent.copy(alpha = 0.14f)
-                                )
-                            } else {
-                                listOf(
-                                    tokens.accent.copy(alpha = 0.24f),
-                                    tokens.accent.copy(alpha = 0.18f)
-                                )
-                            }
-                        )
-                    )
-                    .border(
-                        width = 1.dp,
-                        brush = Brush.linearGradient(
-                            listOf(
-                                tokens.glassSheenTop.copy(alpha = if (tokens.isGlass) 0.85f else 0.35f),
-                                tokens.accent.copy(alpha = 0.55f)
-                            )
-                        ),
-                        shape = RoundedCornerShape(24.dp)
-                    )
-            )
-
-            Row(
-                modifier = Modifier
                     .fillMaxWidth()
-                    .height(44.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 6.dp, vertical = 6.dp)
             ) {
-                items.forEach { (idx, title, icon) ->
-                    val selected = selectedTab == idx
-                    Column(
+                // Resting active selection pill (fades softly as the magnified optical droplet lifts)
+                val restingPillAlpha = if (useOpticalDroplet) (1f - lensExpand * 0.85f).coerceIn(0f, 1f) else 1f
+                if (restingPillAlpha > 0.02f) {
+                    Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(24.dp))
-                            .clickable { onSelectTab(idx) },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            icon,
-                            contentDescription = title,
-                            tint = if (selected) tokens.accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            title,
-                            fontSize = 10.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            fontFamily = tokens.fontFamily,
-                            color = if (selected) tokens.accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1
-                        )
+                            .offset(x = slotWidth * animatedProgress)
+                            .width(slotWidth)
+                            .height(46.dp)
+                            .padding(horizontal = 2.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(
+                                Brush.verticalGradient(
+                                    if (tokens.isGlass) {
+                                        listOf(
+                                            Color.White.copy(alpha = (if (tokens.isDark) 0.16f else 0.55f) * restingPillAlpha),
+                                            tokens.accent.copy(alpha = 0.14f * restingPillAlpha)
+                                        )
+                                    } else {
+                                        listOf(
+                                            tokens.accent.copy(alpha = 0.24f),
+                                            tokens.accent.copy(alpha = 0.18f)
+                                        )
+                                    }
+                                )
+                            )
+                            .border(
+                                width = 0.85.dp,
+                                brush = Brush.linearGradient(
+                                    listOf(
+                                        tokens.glassSheenTop.copy(alpha = (if (tokens.isGlass) 0.75f else 0.35f) * restingPillAlpha),
+                                        tokens.accent.copy(alpha = 0.38f * restingPillAlpha)
+                                    )
+                                ),
+                                shape = RoundedCornerShape(50)
+                            )
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    items.forEach { (idx, title, icon) ->
+                        val selected = animatedProgress.roundToInt() == idx
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                icon,
+                                contentDescription = title,
+                                tint = if (selected) {
+                                    if (tokens.isGlass && tokens.isDark) Color.White else tokens.accent
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(19.dp)
+                            )
+                            Text(
+                                title,
+                                fontSize = 10.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                fontFamily = tokens.fontFamily,
+                                color = if (selected) {
+                                    if (tokens.isGlass && tokens.isDark) Color.White else tokens.accent
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }
+        }
+
+        // Lifted Optical Liquid Glass Droplet Lens (samples dockUnderlayLayer with magnification & rainbow dispersion)
+        if (useOpticalDroplet && lensExpand > 0.03f) {
+            val lensWidth = slotWidth * (1f + 0.24f * lensExpand)
+            val lensHeight = 48.dp + 16.dp * lensExpand
+            val lensOffsetX = 6.dp + slotWidth * (animatedProgress + 0.5f) - lensWidth * 0.5f
+            val glintRim = Brush.linearGradient(
+                listOf(
+                    Color.White.copy(alpha = 0.92f * lensExpand),
+                    Color.White.copy(alpha = 0.14f * lensExpand),
+                    Color.White.copy(alpha = 0.58f * lensExpand)
+                )
+            )
+            Box(
+                modifier = Modifier
+                    .offset(x = lensOffsetX)
+                    .width(lensWidth)
+                    .height(lensHeight)
+                    .shadow(
+                        elevation = (14f * lensExpand).dp,
+                        shape = RoundedCornerShape(50),
+                        clip = false,
+                        ambientColor = Color.Black.copy(alpha = 0.65f),
+                        spotColor = Color.Black.copy(alpha = 0.65f)
+                    )
+                    .liveLiquidGlass(
+                        shape = RoundedCornerShape(50),
+                        cornerRadius = lensHeight * 0.5f,
+                        tintColor = Color.White.copy(alpha = if (tokens.isDark) 0.05f else 0.12f),
+                        explicitBackdropLayer = dockUnderlayLayer,
+                        explicitRootCoords = dockRootCoords,
+                        blurRadius = (1.6f * (1f + 0.4f * lensExpand)).dp,
+                        refractDp = (20f * tokens.glassRefractionStrength * lensExpand).dp,
+                        dispersionDp = (4.2f * tokens.glassRefractionStrength * lensExpand).dp,
+                        zoomScale = 1f + 0.18f * lensExpand,
+                        saturation = 1.65f,
+                        enableOpticalLens = true,
+                        enabled = true
+                    )
+                    .border(
+                        width = (1.1f * lensExpand).dp,
+                        brush = glintRim,
+                        shape = RoundedCornerShape(50)
+                    )
+            )
         }
     }
 }

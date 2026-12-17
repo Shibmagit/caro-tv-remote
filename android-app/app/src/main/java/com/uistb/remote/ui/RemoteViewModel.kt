@@ -132,6 +132,13 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             accentColorArgb = prefs.getLong("accent_argb", 0xFF38BDF8),
             amoledBlack = prefs.getBoolean("amoled_black", false),
             glassIntensity = prefs.getFloat("glass_intensity", 1.0f),
+            reduceAnimation = prefs.getBoolean("reduce_animation", false),
+            reduceDynamicBlur = prefs.getBoolean("reduce_dynamic_blur", false),
+            realTimeLiquidGlass = prefs.getBoolean("real_time_liquid_glass", true),
+            glassBetterPerformance = prefs.getBoolean("glass_better_perf", false),
+            progressiveBlur = prefs.getBoolean("progressive_blur", true),
+            glassBlurRadiusDp = prefs.getFloat("glass_blur_dp", 8.0f),
+            glassRefractionStrength = prefs.getFloat("glass_refract_strength", 1.15f),
             buttonShapeStyle = runCatching { ButtonShapeStyle.valueOf(shapeName!!) }.getOrDefault(ButtonShapeStyle.ROUNDED),
             highRefreshRate120Fps = prefs.getBoolean("high_refresh_120fps", true),
             hapticsEnabled = prefs.getBoolean("haptics_enabled", true),
@@ -160,6 +167,13 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             .putLong("accent_argb", updated.accentColorArgb)
             .putBoolean("amoled_black", updated.amoledBlack)
             .putFloat("glass_intensity", updated.glassIntensity)
+            .putBoolean("reduce_animation", updated.reduceAnimation)
+            .putBoolean("reduce_dynamic_blur", updated.reduceDynamicBlur)
+            .putBoolean("real_time_liquid_glass", updated.realTimeLiquidGlass)
+            .putBoolean("glass_better_perf", updated.glassBetterPerformance)
+            .putBoolean("progressive_blur", updated.progressiveBlur)
+            .putFloat("glass_blur_dp", updated.glassBlurRadiusDp)
+            .putFloat("glass_refract_strength", updated.glassRefractionStrength)
             .putString("button_shape", updated.buttonShapeStyle.name)
             .putBoolean("high_refresh_120fps", updated.highRefreshRate120Fps)
             .putBoolean("haptics_enabled", updated.hapticsEnabled)

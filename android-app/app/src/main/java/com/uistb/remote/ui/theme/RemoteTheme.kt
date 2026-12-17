@@ -49,7 +49,14 @@ data class RemoteVisualTokens(
     val buttonShape: Shape = RoundedCornerShape(18.dp),
     val dpadShape: Shape = CircleShape,
     val glassSheenTop: Color = Color.Transparent,
-    val glassSheenBottom: Color = Color.Transparent
+    val glassSheenBottom: Color = Color.Transparent,
+    val reduceAnimation: Boolean = false,
+    val reduceDynamicBlur: Boolean = false,
+    val realTimeLiquidGlass: Boolean = true,
+    val glassBetterPerformance: Boolean = false,
+    val progressiveBlur: Boolean = true,
+    val glassBlurRadiusDp: Float = 8.0f,
+    val glassRefractionStrength: Float = 1.15f
 )
 
 val LocalRemoteVisualTokens = staticCompositionLocalOf {
@@ -115,15 +122,30 @@ fun CaroRemoteTheme(
         buttonCornerRadius = resolvedCornerRadius,
         buttonShape = resolvedButtonShape,
         dpadShape = resolvedDpadShape,
+        reduceAnimation = settings.reduceAnimation,
+        reduceDynamicBlur = settings.reduceDynamicBlur,
+        realTimeLiquidGlass = settings.realTimeLiquidGlass,
+        glassBetterPerformance = settings.glassBetterPerformance,
+        progressiveBlur = settings.progressiveBlur,
+        glassBlurRadiusDp = settings.glassBlurRadiusDp.coerceIn(0f, 24f),
+        glassRefractionStrength = settings.glassRefractionStrength.coerceIn(0.3f, 2.0f),
         glassFill = if (baseTokens.isGlass) {
-            baseTokens.glassFill.copy(alpha = (baseTokens.glassFill.alpha * glassAlphaScale).coerceIn(0.08f, 0.88f))
+            if (settings.reduceDynamicBlur) {
+                if (isDark) Color(0xFF16181E) else Color(0xFFFFFFFF)
+            } else {
+                baseTokens.glassFill.copy(alpha = (baseTokens.glassFill.alpha * glassAlphaScale).coerceIn(0.06f, 0.85f))
+            }
         } else {
             baseTokens.glassFill
         },
         glassElevatedFill = if (baseTokens.isGlass) {
-            baseTokens.glassElevatedFill.copy(
-                alpha = (baseTokens.glassElevatedFill.alpha * glassAlphaScale).coerceIn(0.12f, 0.94f)
-            )
+            if (settings.reduceDynamicBlur) {
+                if (isDark) Color(0xFF1F222A) else Color(0xFFF1F5F9)
+            } else {
+                baseTokens.glassElevatedFill.copy(
+                    alpha = (baseTokens.glassElevatedFill.alpha * glassAlphaScale).coerceIn(0.10f, 0.90f)
+                )
+            }
         } else {
             baseTokens.glassElevatedFill
         }
@@ -153,18 +175,18 @@ private fun rememberTokens(
                     isDark = true,
                     accent = accent,
                     onAccent = onAccent,
-                    backgroundBase = if (amoledBlack) Color(0xFF020408) else Color(0xFF060B16),
-                    ambientBlob1 = accent.copy(alpha = 0.44f),
-                    ambientBlob2 = Color(0xFF6366F1).copy(alpha = 0.36f),
-                    ambientBlob3 = Color(0xFF06B6D4).copy(alpha = 0.28f),
-                    glassFill = Color(0x1CFFFFFF),
-                    glassElevatedFill = Color(0x2CFFFFFF),
-                    glassSheenTop = Color(0x38FFFFFF),
-                    glassSheenBottom = Color(0x08FFFFFF),
-                    rimLight = Color(0xA6FFFFFF),
-                    rimDark = Color(0x24FFFFFF),
-                    borderWidth = 1.dp,
-                    cardCornerRadius = 28.dp,
+                    backgroundBase = if (amoledBlack) Color(0xFF000000) else Color(0xFF05070C),
+                    ambientBlob1 = accent.copy(alpha = 0.30f),
+                    ambientBlob2 = Color(0xFF6366F1).copy(alpha = 0.24f),
+                    ambientBlob3 = Color(0xFF0EA5E9).copy(alpha = 0.20f),
+                    glassFill = Color(0x5212151E),
+                    glassElevatedFill = Color(0x6E161A26),
+                    glassSheenTop = Color(0x46FFFFFF),
+                    glassSheenBottom = Color(0x14FFFFFF),
+                    rimLight = Color(0xB8FFFFFF),
+                    rimDark = Color(0x28FFFFFF),
+                    borderWidth = 0.85.dp,
+                    cardCornerRadius = 26.dp,
                     buttonCornerRadius = 22.dp,
                     dpadSize = 234.dp,
                     buttonHeight = 54.dp,
