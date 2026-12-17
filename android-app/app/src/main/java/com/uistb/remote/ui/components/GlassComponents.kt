@@ -64,6 +64,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
@@ -173,17 +174,20 @@ fun AmbientBackdrop(modifier: Modifier = Modifier) {
 
 /**
  * Apple-style Liquid Glass / Nothing / Classic adaptive card container with
- * specular meniscus highlights and caustic rim refraction.
+ * live backdrop blur/refraction, specular meniscus highlights, and caustic rim.
  */
 @Composable
 fun ThemedPanel(
     modifier: Modifier = Modifier,
     shape: Shape? = null,
     elevated: Boolean = false,
+    usePageBackdrop: Boolean = false,
+    cornerRadiusHint: Dp? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
     val tokens = LocalRemoteVisualTokens.current
     val resolvedShape = shape ?: RoundedCornerShape(tokens.cardCornerRadius)
+    val resolvedCorner = cornerRadiusHint ?: tokens.cardCornerRadius
     val fill = if (elevated) tokens.glassElevatedFill else tokens.glassFill
 
     val borderBrush = if (tokens.isGlass) {
@@ -191,29 +195,58 @@ fun ThemedPanel(
             colors = listOf(
                 tokens.rimLight,
                 tokens.rimDark,
-                tokens.rimLight.copy(alpha = 0.44f)
+                tokens.rimLight.copy(alpha = 0.46f)
             )
         )
     } else {
         Brush.linearGradient(colors = listOf(tokens.rimLight, tokens.rimDark))
     }
 
-    val backgroundBrush = if (tokens.isGlass) {
-        Brush.verticalGradient(
-            colors = listOf(
-                tokens.glassSheenTop.copy(alpha = (tokens.glassSheenTop.alpha * 0.85f + fill.alpha * 0.45f).coerceAtMost(0.96f)),
-                fill,
-                tokens.glassSheenBottom.copy(alpha = (fill.alpha * 0.92f).coerceAtLeast(0.06f))
-            )
+    val surfaceTint = if (tokens.isGlass) {
+        fill.copy(alpha = (fill.alpha * if (usePageBackdrop) 0.85f else 0.72f).coerceIn(0.08f, 0.75f))
+    } else {
+        fill
+    }
+
+    val elevationModifier = if (tokens.isGlass && usePageBackdrop) {
+        Modifier.shadow(
+            elevation = 16.dp,
+            shape = resolvedShape,
+            clip = false,
+            ambientColor = Color.Black.copy(alpha = 0.45f),
+            spotColor = Color.Black.copy(alpha = 0.45f)
         )
     } else {
-        Brush.verticalGradient(colors = listOf(fill, fill))
+        Modifier
     }
 
     Box(
         modifier = modifier
-            .clip(resolvedShape)
-            .background(backgroundBrush)
+            .then(elevationModifier)
+            .liveLiquidGlass(
+                shape = resolvedShape,
+                cornerRadius = resolvedCorner,
+                tintColor = surfaceTint,
+                usePageBackdrop = usePageBackdrop,
+                blurRadius = if (usePageBackdrop) 20.dp else 14.dp,
+                refractDp = if (usePageBackdrop) 14.dp else 9.dp,
+                enabled = tokens.isGlass
+            )
+            .then(
+                if (!tokens.isGlass) {
+                    Modifier.clip(resolvedShape).background(fill)
+                } else {
+                    Modifier.background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                tokens.glassSheenTop.copy(alpha = (tokens.glassSheenTop.alpha * 0.45f).coerceAtMost(0.42f)),
+                                Color.Transparent,
+                                tokens.glassSheenBottom.copy(alpha = 0.14f)
+                            )
+                        )
+                    )
+                }
+            )
             .border(BorderStroke(tokens.borderWidth, borderBrush), resolvedShape),
         content = content
     )
@@ -221,7 +254,7 @@ fun ThemedPanel(
 
 /**
  * High-frame-rate (120 FPS-ready) GPU-scaled pressable button with Apple Liquid Glass
- * specular press bloom and spring physics.
+ * live backdrop refraction, specular press bloom, and spring physics.
  */
 @Composable
 fun SpringHoldButton(
@@ -255,9 +288,9 @@ fun SpringHoldButton(
     val borderBrush = if (tokens.isGlass) {
         Brush.linearGradient(
             colors = listOf(
-                if (pressed) tokens.accent.copy(alpha = 0.88f) else tokens.rimLight,
+                if (pressed) tokens.accent.copy(alpha = 0.92f) else tokens.rimLight,
                 tokens.rimDark,
-                tokens.rimLight.copy(alpha = 0.40f + 0.35f * bloomAlpha)
+                tokens.rimLight.copy(alpha = 0.44f + 0.38f * bloomAlpha)
             )
         )
     } else {
@@ -265,20 +298,10 @@ fun SpringHoldButton(
         Brush.linearGradient(listOf(activeRim, tokens.rimDark))
     }
 
-    val backgroundBrush = if (tokens.isGlass) {
-        Brush.verticalGradient(
-            colors = listOf(
-                fill.copy(alpha = (fill.alpha + 0.10f + 0.18f * bloomAlpha).coerceAtMost(0.98f)),
-                fill.copy(alpha = (fill.alpha + 0.08f * bloomAlpha).coerceAtMost(0.95f))
-            )
-        )
+    val tint = if (tokens.isGlass) {
+        fill.copy(alpha = (fill.alpha * 0.78f + 0.16f * bloomAlpha).coerceAtMost(0.92f))
     } else {
-        Brush.verticalGradient(
-            colors = listOf(
-                if (pressed) fill.copy(alpha = (fill.alpha * 0.85f).coerceAtLeast(0.15f)) else fill,
-                fill
-            )
-        )
+        fill
     }
 
     Box(
@@ -287,8 +310,31 @@ fun SpringHoldButton(
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(resolvedShape)
-            .background(backgroundBrush)
+            .liveLiquidGlass(
+                shape = resolvedShape,
+                cornerRadius = tokens.buttonCornerRadius,
+                tintColor = tint,
+                usePageBackdrop = false,
+                blurRadius = 12.dp,
+                refractDp = 10.dp,
+                enabled = tokens.isGlass
+            )
+            .then(
+                if (!tokens.isGlass) {
+                    Modifier.clip(resolvedShape).background(
+                        if (pressed) fill.copy(alpha = (fill.alpha * 0.85f).coerceAtLeast(0.15f)) else fill
+                    )
+                } else {
+                    Modifier.background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                tokens.glassSheenTop.copy(alpha = 0.25f + 0.20f * bloomAlpha),
+                                Color.Transparent
+                            )
+                        )
+                    )
+                }
+            )
             .border(BorderStroke(tokens.borderWidth, borderBrush), resolvedShape)
             .pointerInput(hapticsEnabled) {
                 detectTapGestures(

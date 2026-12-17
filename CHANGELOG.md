@@ -6,10 +6,10 @@ All notable changes to **CARO TV Remote** (*Initiated by Shivam*) are documented
 
 ### Added & Revamped
 - **Authentic Apple-Style Liquid Glass Overhaul:**
-  - Multi-stop specular rim refraction, top-edge meniscus highlights, bottom caustic bounce, and responsive spring press bloom (`SpringHoldButton` & `ThemedPanel`).
-  - Enhanced blurred multi-orb luminous ambient backdrop (`AmbientBackdrop`).
+  - Real-time GPU backdrop capture (`GraphicsLayer`) with Android 12+ `RenderEffect` blur & vibrancy boost plus an Android 13+ AGSL `RuntimeShader` (`LiquidGlassEngine`) delivering rounded-box edge lens refraction, subtle chromatic rim dispersion, meniscus highlights, and spring press bloom (`SpringHoldButton` & `ThemedPanel`).
+  - Enhanced blurred multi-orb luminous ambient backdrop (`AmbientBackdrop`) with overlaid content scrolling smoothly beneath the translucent chrome.
 - **Redesigned App Architecture:**
-  - Replaced the flat top tab strip with a **Floating Liquid Glass Top Bar** (status dot, live command readout, 1-tap Voice Mic, Keyboard, and Connection controls), an Apple-style **Segmented Transport Pill** (`Wi-Fi ADB` | `Bluetooth` | `IR Blaster`), and a **Floating Bottom Glass Navigation Dock** (`Remote` | `Numpad` | `Codes` | `Settings`).
+  - Replaced the flat top tab strip with an overlaid **Floating Liquid Glass Top Bar** (status dot, live command readout, 1-tap Voice Mic, Keyboard, and Connection controls), a spring-animated **Segmented Transport Pill** (`Wi-Fi ADB` | `Bluetooth` | `IR Blaster`), and a sliding-pill **Floating Bottom Glass Dock** (`Remote` | `Numpad` | `Codes` | `Settings`) that refracts scrolling controls underneath.
   - Unified Navigation Glass Capsule (`Back`, `Home`, `Menu`, `Mouse`) and segmented `D-Pad | Touchpad` switcher.
 - **Sideways (Horizontal) Scrolling on Touchpad:**
   - Added **2-finger horizontal swipe** anywhere on the touchpad AND a dedicated bottom **SIDEWAYS SCROLL** strip (`◄ / ►`).

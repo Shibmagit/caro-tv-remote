@@ -34,7 +34,7 @@
 
 ## Key Features (`v1.2.0`)
 
-- **Apple-Inspired Liquid Glass Architecture:** Specular rim refraction, meniscus highlights, blurred multi-orb backdrop, floating top pill, segmented transport capsules, and a **Floating Bottom Glass Dock**.
+- **Apple-Inspired Liquid Glass Architecture:** Real-time GPU backdrop blur, vibrancy, and AGSL rounded-box edge lens refraction (Android 12/13+), specular meniscus highlights, blurred multi-orb backdrop, overlaid floating top pill & segmented transport capsule, and a sliding-pill **Floating Bottom Glass Dock**.
 - **3 Control Modes:** Fast binary Wi-Fi ADB (`<5 ms`, auto-scan LAN), Bluetooth HID Keyboard/Media/Mouse (Android 9+), and NEC 38 kHz IR Blaster (`0x4040`).
 - **2D Touchpad (Vertical & Sideways Scrolling):**
   - **1-finger slide** with acceleration curve + **tap to click**.

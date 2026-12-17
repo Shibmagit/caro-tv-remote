@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -22,15 +23,18 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -89,6 +93,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -98,8 +103,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -115,10 +123,15 @@ import com.uistb.remote.model.RemoteButton
 import com.uistb.remote.model.UiStbButtons
 import com.uistb.remote.ui.components.AmbientBackdrop
 import com.uistb.remote.ui.components.KeyboardInputDialog
+import com.uistb.remote.ui.components.LocalAmbientBackdropLayer
+import com.uistb.remote.ui.components.LocalAmbientRootCoords
+import com.uistb.remote.ui.components.LocalPageBackdropLayer
+import com.uistb.remote.ui.components.LocalPageRootCoords
 import com.uistb.remote.ui.components.SpringHoldButton
 import com.uistb.remote.ui.components.ThemedPanel
 import com.uistb.remote.ui.components.TouchpadCard
 import com.uistb.remote.ui.components.VoiceListeningDialog
+import com.uistb.remote.ui.components.captureGlassBackdrop
 import com.uistb.remote.ui.theme.LocalRemoteVisualTokens
 
 @Composable
@@ -189,23 +202,81 @@ fun RemoteScreen(viewModel: RemoteViewModel) {
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        AmbientBackdrop()
+    val ambientLayer = rememberGraphicsLayer()
+    val pageLayer = rememberGraphicsLayer()
+    var ambientCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var pageCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Layer 0: Animated ambient backdrop captured into ambientLayer when Liquid Glass is active
+        Box(
+            modifier = if (tokens.isGlass) {
+                Modifier
+                    .fillMaxSize()
+                    .captureGlassBackdrop(ambientLayer) { ambientCoords = it }
+            } else {
+                Modifier.fillMaxSize()
+            }
         ) {
-            // Sleek Floating Glass Top Bar
-            ThemedPanel(
-                shape = RoundedCornerShape(24.dp),
+            AmbientBackdrop()
+        }
+
+        // Layer 1: Scrollable page content (samples ambientLayer, captured into pageLayer for floating chrome)
+        CompositionLocalProvider(
+            LocalAmbientBackdropLayer provides if (tokens.isGlass) ambientLayer else null,
+            LocalAmbientRootCoords provides if (tokens.isGlass) ambientCoords else null
+        ) {
+            Box(
+                modifier = if (tokens.isGlass) {
+                    Modifier
+                        .fillMaxSize()
+                        .captureGlassBackdrop(pageLayer) { pageCoords = it }
+                } else {
+                    Modifier.fillMaxSize()
+                }
+            ) {
+                AnimatedContent(
+                    targetState = selectedTab,
+                    transitionSpec = {
+                        fadeIn(spring(stiffness = Spring.StiffnessMedium)) togetherWith
+                            fadeOut(spring(stiffness = Spring.StiffnessMedium))
+                    },
+                    label = "tab_content",
+                    modifier = Modifier.fillMaxSize()
+                ) { tab ->
+                    when (tab) {
+                        0 -> MainRemoteTab(state = state, viewModel = viewModel)
+                        1 -> NumpadAndAppsTab(state = state, viewModel = viewModel)
+                        2 -> HexCodesTab(viewModel = viewModel)
+                        3 -> SettingsTab(state = state, viewModel = viewModel)
+                    }
+                }
+            }
+        }
+
+        // Layer 2: Overlaid floating glass top bar, transport switcher & bottom dock sampling pageLayer
+        CompositionLocalProvider(
+            LocalAmbientBackdropLayer provides if (tokens.isGlass) ambientLayer else null,
+            LocalAmbientRootCoords provides if (tokens.isGlass) ambientCoords else null,
+            LocalPageBackdropLayer provides if (tokens.isGlass) pageLayer else null,
+            LocalPageRootCoords provides if (tokens.isGlass) pageCoords else null
+        ) {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                elevated = true
+                    .statusBarsPadding()
+                    .align(Alignment.TopCenter)
             ) {
+                // Sleek Floating Glass Top Bar
+                ThemedPanel(
+                    shape = RoundedCornerShape(24.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    elevated = true,
+                    usePageBackdrop = true,
+                    cornerRadiusHint = 24.dp
+                ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -313,62 +384,76 @@ fun RemoteScreen(viewModel: RemoteViewModel) {
                 shape = RoundedCornerShape(50),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 2.dp)
+                    .padding(horizontal = 14.dp, vertical = 2.dp),
+                usePageBackdrop = true,
+                cornerRadiusHint = 24.dp
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                val activeModeIdx = when (state.mode) {
+                    TransportMode.WIFI_ADB -> 0
+                    TransportMode.BLUETOOTH_HID -> 1
+                    TransportMode.IR_BLASTER -> 2
+                }
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(4.dp)
                 ) {
-                    TransportSegmentItem(
-                        label = "Wi-Fi ADB",
-                        selected = state.mode == TransportMode.WIFI_ADB,
-                        enabled = true,
-                        onClick = { viewModel.setMode(TransportMode.WIFI_ADB) },
-                        modifier = Modifier.weight(1f)
+                    val segWidth = maxWidth / 3f
+                    val pillOffset by animateDpAsState(
+                        targetValue = segWidth * activeModeIdx,
+                        animationSpec = spring(dampingRatio = 0.80f, stiffness = 420f),
+                        label = "transport_pill_offset"
                     )
-                    TransportSegmentItem(
-                        label = if (btStatus.supportedOnPhone) "Bluetooth" else "BT (9+)",
-                        selected = state.mode == TransportMode.BLUETOOTH_HID,
-                        enabled = btStatus.supportedOnPhone,
-                        onClick = {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !btStatus.hasPermission) {
-                                btPermissionLauncher.launch(
-                                    arrayOf(
-                                        Manifest.permission.BLUETOOTH_CONNECT,
-                                        Manifest.permission.BLUETOOTH_ADVERTISE
+                    Box(
+                        modifier = Modifier
+                            .offset(x = pillOffset)
+                            .width(segWidth)
+                            .height(30.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(tokens.accent)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(30.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TransportSegmentItem(
+                            label = "Wi-Fi ADB",
+                            selected = state.mode == TransportMode.WIFI_ADB,
+                            enabled = true,
+                            onClick = { viewModel.setMode(TransportMode.WIFI_ADB) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        TransportSegmentItem(
+                            label = if (btStatus.supportedOnPhone) "Bluetooth" else "BT (9+)",
+                            selected = state.mode == TransportMode.BLUETOOTH_HID,
+                            enabled = btStatus.supportedOnPhone,
+                            onClick = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !btStatus.hasPermission) {
+                                    btPermissionLauncher.launch(
+                                        arrayOf(
+                                            Manifest.permission.BLUETOOTH_CONNECT,
+                                            Manifest.permission.BLUETOOTH_ADVERTISE
+                                        )
                                     )
-                                )
-                            } else {
-                                viewModel.setMode(TransportMode.BLUETOOTH_HID)
-                            }
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                    TransportSegmentItem(
-                        label = if (state.irAvailable) "IR Blaster" else "No IR",
-                        selected = state.mode == TransportMode.IR_BLASTER,
-                        enabled = state.irAvailable,
-                        onClick = { viewModel.setMode(TransportMode.IR_BLASTER) },
-                        modifier = Modifier.weight(1f)
-                    )
+                                } else {
+                                    viewModel.setMode(TransportMode.BLUETOOTH_HID)
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        TransportSegmentItem(
+                            label = if (state.irAvailable) "IR Blaster" else "No IR",
+                            selected = state.mode == TransportMode.IR_BLASTER,
+                            enabled = state.irAvailable,
+                            onClick = { viewModel.setMode(TransportMode.IR_BLASTER) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
-
-            AnimatedContent(
-                targetState = selectedTab,
-                transitionSpec = {
-                    fadeIn(spring(stiffness = Spring.StiffnessMedium)) togetherWith
-                        fadeOut(spring(stiffness = Spring.StiffnessMedium))
-                },
-                label = "tab_content",
-                modifier = Modifier.weight(1f)
-            ) { tab ->
-                when (tab) {
-                    0 -> MainRemoteTab(state = state, viewModel = viewModel)
-                    1 -> NumpadAndAppsTab(state = state, viewModel = viewModel)
-                    2 -> HexCodesTab(viewModel = viewModel)
-                    3 -> SettingsTab(state = state, viewModel = viewModel)
-                }
             }
 
             // Floating Liquid Glass Bottom Navigation Dock
@@ -377,7 +462,10 @@ fun RemoteScreen(viewModel: RemoteViewModel) {
                 onSelectTab = { idx ->
                     viewModel.performButtonHaptic()
                     selectedTab = idx
-                }
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
             )
         }
     }
@@ -471,7 +559,14 @@ private fun MainRemoteTab(state: RemoteUiState, viewModel: RemoteViewModel) {
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 14.dp, vertical = if (tokens.isCompact) 8.dp else 12.dp),
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(
+                start = 14.dp,
+                end = 14.dp,
+                top = if (tokens.isCompact) 122.dp else 128.dp,
+                bottom = 88.dp
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(tokens.sectionSpacing)
     ) {
@@ -663,7 +758,9 @@ private fun NumpadAndAppsTab(state: RemoteUiState, viewModel: RemoteViewModel) {
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(14.dp),
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(start = 14.dp, end = 14.dp, top = 126.dp, bottom = 88.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         rows.forEach { row ->
@@ -724,7 +821,12 @@ private fun HexCodesTab(viewModel: RemoteViewModel) {
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .padding(start = 12.dp, end = 12.dp, top = 124.dp)
+    ) {
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
@@ -734,7 +836,8 @@ private fun HexCodesTab(viewModel: RemoteViewModel) {
         )
         LazyColumn(
             verticalArrangement = Arrangement.spacedBy(6.dp),
-            contentPadding = PaddingValues(bottom = 16.dp)
+            modifier = Modifier.navigationBarsPadding(),
+            contentPadding = PaddingValues(bottom = 96.dp)
         ) {
             items(filtered, key = { it.id }) { btn ->
                 val hexByte = "0x" + btn.irHex.toString(16).padStart(2, '0')
@@ -1294,10 +1397,6 @@ private fun TransportSegmentItem(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalRemoteVisualTokens.current
-    val bg = when {
-        selected -> tokens.accent
-        else -> Color.Transparent
-    }
     val fg = when {
         !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.40f)
         selected -> tokens.onAccent
@@ -1305,10 +1404,9 @@ private fun TransportSegmentItem(
     }
     Box(
         modifier = modifier
+            .fillMaxHeight()
             .clip(RoundedCornerShape(50))
-            .background(bg)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = 7.dp),
+            .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -1326,7 +1424,8 @@ private fun TransportSegmentItem(
 @Composable
 private fun FloatingBottomDock(
     selectedTab: Int,
-    onSelectTab: (Int) -> Unit
+    onSelectTab: (Int) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val tokens = LocalRemoteVisualTokens.current
     val items = listOf(
@@ -1339,47 +1438,91 @@ private fun FloatingBottomDock(
     ThemedPanel(
         shape = RoundedCornerShape(30.dp),
         elevated = true,
-        modifier = Modifier
+        usePageBackdrop = true,
+        cornerRadiusHint = 30.dp,
+        modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 8.dp)
     ) {
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                .padding(horizontal = 6.dp, vertical = 6.dp)
         ) {
-            items.forEach { (idx, title, icon) ->
-                val selected = selectedTab == idx
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(if (selected) tokens.accent.copy(alpha = 0.22f) else Color.Transparent)
-                        .border(
-                            width = if (selected) 1.dp else 0.dp,
-                            color = if (selected) tokens.accent.copy(alpha = 0.65f) else Color.Transparent,
-                            shape = RoundedCornerShape(24.dp)
+            val slotWidth = maxWidth / items.size
+            val pillOffset by animateDpAsState(
+                targetValue = slotWidth * selectedTab,
+                animationSpec = spring(
+                    dampingRatio = 0.78f,
+                    stiffness = 380f
+                ),
+                label = "dock_pill_offset"
+            )
+
+            // Sliding translucent selection pill
+            Box(
+                modifier = Modifier
+                    .offset(x = pillOffset)
+                    .width(slotWidth)
+                    .height(44.dp)
+                    .padding(horizontal = 2.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            if (tokens.isGlass) {
+                                listOf(
+                                    tokens.accent.copy(alpha = 0.32f),
+                                    tokens.accent.copy(alpha = 0.14f)
+                                )
+                            } else {
+                                listOf(
+                                    tokens.accent.copy(alpha = 0.24f),
+                                    tokens.accent.copy(alpha = 0.18f)
+                                )
+                            }
                         )
-                        .clickable { onSelectTab(idx) }
-                        .padding(vertical = 9.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        icon,
-                        contentDescription = title,
-                        tint = if (selected) tokens.accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
                     )
-                    if (selected) {
-                        Spacer(Modifier.width(5.dp))
+                    .border(
+                        width = 1.dp,
+                        brush = Brush.linearGradient(
+                            listOf(
+                                tokens.glassSheenTop.copy(alpha = if (tokens.isGlass) 0.85f else 0.35f),
+                                tokens.accent.copy(alpha = 0.55f)
+                            )
+                        ),
+                        shape = RoundedCornerShape(24.dp)
+                    )
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items.forEach { (idx, title, icon) ->
+                    val selected = selectedTab == idx
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(24.dp))
+                            .clickable { onSelectTab(idx) },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            icon,
+                            contentDescription = title,
+                            tint = if (selected) tokens.accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
                         Text(
                             title,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 10.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             fontFamily = tokens.fontFamily,
-                            color = tokens.accent,
+                            color = if (selected) tokens.accent else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1
                         )
                     }
