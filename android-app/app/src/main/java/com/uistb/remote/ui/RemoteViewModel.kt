@@ -2,6 +2,11 @@ package com.uistb.remote.ui
 
 import android.app.Application
 import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.uistb.remote.BuildConfig
@@ -69,7 +74,10 @@ data class RemoteUiState(
     val isScanningLan: Boolean = false,
     val discoveredBoxes: List<DiscoveredBox> = emptyList(),
     val lanScanMessage: String? = null,
-    val activeNotice: AppNotice? = null
+    val activeNotice: AppNotice? = null,
+    val isVoiceListening: Boolean = false,
+    val voicePartialText: String = "",
+    val voiceTextDraft: String = ""
 )
 
 class RemoteViewModel(application: Application) : AndroidViewModel(application) {
@@ -104,10 +112,13 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     private var holdJob: Job? = null
     private var mouseFlushJob: Job? = null
     private var scrollFlushJob: Job? = null
+    private var horizontalScrollFlushJob: Job? = null
     private var scrollHoldJob: Job? = null
+    private var speechRecognizer: SpeechRecognizer? = null
     private val pendingMouseDx = AtomicInteger(0)
     private val pendingMouseDy = AtomicInteger(0)
     private val pendingScroll = AtomicInteger(0)
+    private val pendingHorizontalScroll = AtomicInteger(0)
 
     private fun loadSettings(): AppSettings {
         val styleName = prefs.getString("theme_style", ThemeStyle.LIQUID_GLASS.name)
@@ -134,6 +145,8 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             scrollSpeed = prefs.getFloat("scroll_speed", 1.4f),
             scrollMode = runCatching { ScrollMode.valueOf(scrollModeName!!) }.getOrDefault(ScrollMode.MOUSE_WHEEL),
             naturalScrolling = prefs.getBoolean("natural_scrolling", true),
+            autoSendVoiceText = prefs.getBoolean("auto_send_voice", true),
+            voiceAutoSubmitEnter = prefs.getBoolean("voice_auto_enter", true),
             host = prefs.getString("host", "192.168.254.10") ?: "192.168.254.10",
             port = prefs.getInt("port", 5555)
         )
@@ -160,6 +173,8 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             .putFloat("scroll_speed", updated.scrollSpeed)
             .putString("scroll_mode", updated.scrollMode.name)
             .putBoolean("natural_scrolling", updated.naturalScrolling)
+            .putBoolean("auto_send_voice", updated.autoSendVoiceText)
+            .putBoolean("voice_auto_enter", updated.voiceAutoSubmitEnter)
             .putString("host", updated.host)
             .putInt("port", updated.port)
             .apply()
@@ -414,6 +429,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         pendingMouseDx.set(0)
         pendingMouseDy.set(0)
         pendingScroll.set(0)
+        pendingHorizontalScroll.set(0)
     }
 
     fun sendMouseMove(dx: Int, dy: Int) {
@@ -527,6 +543,143 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     fun stopScrollHold() {
         scrollHoldJob?.cancel()
         scrollHoldJob = null
+    }
+
+    fun sendHorizontalScroll(delta: Int) {
+        if (delta == 0) return
+        val signed = if (_uiState.value.settings.naturalScrolling) -delta else delta
+        pendingHorizontalScroll.addAndGet(signed)
+        if (horizontalScrollFlushJob?.isActive == true) return
+
+        horizontalScrollFlushJob = viewModelScope.launch(Dispatchers.IO) {
+            while (isActive) {
+                val cur = pendingHorizontalScroll.get()
+                if (cur == 0) break
+                val step = if (cur > 0) 1 else -1
+                pendingHorizontalScroll.addAndGet(-step)
+                val scrollMode = _uiState.value.settings.scrollMode
+                val dirButton = if (step > 0) UiStbButtons.RIGHT else UiStbButtons.LEFT
+
+                when (_uiState.value.mode) {
+                    TransportMode.WIFI_ADB -> {
+                        if (!ensureAdbConnected()) {
+                            pendingHorizontalScroll.set(0)
+                            break
+                        }
+                        adbClient.sendButton(dirButton)
+                    }
+                    TransportMode.BLUETOOTH_HID -> {
+                        if (scrollMode == ScrollMode.DPAD_STEP) {
+                            bluetoothController.sendButton(dirButton)
+                        } else {
+                            bluetoothController.sendMouseReport(0, 0, 0, 0, step)
+                        }
+                    }
+                    TransportMode.IR_BLASTER -> sendOnce(dirButton)
+                }
+                delay(55L)
+            }
+        }
+    }
+
+    fun canUseInlineSpeech(): Boolean = SpeechRecognizer.isRecognitionAvailable(getApplication())
+
+    fun startLiveVoiceInput(onUnavailable: () -> Unit) {
+        if (!canUseInlineSpeech()) {
+            onUnavailable()
+            return
+        }
+        cancelLiveVoiceInput()
+        runCatching {
+            val recognizer = SpeechRecognizer.createSpeechRecognizer(getApplication())
+            speechRecognizer = recognizer
+            _uiState.update { it.copy(isVoiceListening = true, voicePartialText = "") }
+
+            recognizer.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {}
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() {}
+
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val partial = partialResults
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()
+                        .orEmpty()
+                    if (partial.isNotBlank()) {
+                        _uiState.update { it.copy(voicePartialText = partial) }
+                    }
+                }
+
+                override fun onResults(results: Bundle?) {
+                    val spoken = results
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()
+                        .orEmpty()
+                    cleanupSpeechRecognizer()
+                    if (spoken.isNotBlank()) {
+                        handleRecognizedSpeech(spoken)
+                    }
+                }
+
+                override fun onError(error: Int) {
+                    val fallbackText = _uiState.value.voicePartialText
+                    cleanupSpeechRecognizer()
+                    if (fallbackText.isNotBlank()) {
+                        handleRecognizedSpeech(fallbackText)
+                    } else if (error != SpeechRecognizer.ERROR_CLIENT) {
+                        showNotice(
+                            title = "Voice Input Notice",
+                            message = "Could not capture speech (code $error). Try speaking closer or type directly.",
+                            isError = false
+                        )
+                    }
+                }
+
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            }
+            recognizer.startListening(intent)
+        }.onFailure {
+            cleanupSpeechRecognizer()
+            onUnavailable()
+        }
+    }
+
+    fun stopLiveVoiceInput() {
+        runCatching { speechRecognizer?.stopListening() }
+    }
+
+    fun cancelLiveVoiceInput() {
+        runCatching { speechRecognizer?.cancel() }
+        cleanupSpeechRecognizer()
+    }
+
+    fun handleRecognizedSpeech(spoken: String) {
+        val clean = spoken.trim()
+        if (clean.isEmpty()) return
+        val s = _uiState.value.settings
+        if (s.autoSendVoiceText) {
+            sendText(clean, s.voiceAutoSubmitEnter)
+        } else {
+            _uiState.update { it.copy(voiceTextDraft = clean) }
+        }
+    }
+
+    fun consumeVoiceDraft() {
+        _uiState.update { it.copy(voiceTextDraft = "") }
+    }
+
+    private fun cleanupSpeechRecognizer() {
+        runCatching { speechRecognizer?.destroy() }
+        speechRecognizer = null
+        _uiState.update { it.copy(isVoiceListening = false, voicePartialText = "") }
     }
 
     fun sendText(text: String, pressEnter: Boolean) {
@@ -713,6 +866,8 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         stopScrollHold()
         mouseFlushJob?.cancel()
         scrollFlushJob?.cancel()
+        horizontalScrollFlushJob?.cancel()
+        cleanupSpeechRecognizer()
         bluetoothController.release()
         super.onCleared()
     }

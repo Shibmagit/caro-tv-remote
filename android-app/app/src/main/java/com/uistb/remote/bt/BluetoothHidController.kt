@@ -322,7 +322,13 @@ class BluetoothHidController(private val context: Context) {
     }
 
     @SuppressLint("MissingPermission")
-    suspend fun sendMouseReport(buttons: Int, dx: Int, dy: Int, wheel: Int = 0): Result<Unit> =
+    suspend fun sendMouseReport(
+        buttons: Int,
+        dx: Int,
+        dy: Int,
+        wheel: Int = 0,
+        pan: Int = 0
+    ): Result<Unit> =
         withContext(Dispatchers.IO) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
                 return@withContext Result.failure(UnsupportedOperationException("Requires Android 9+"))
@@ -333,7 +339,8 @@ class BluetoothHidController(private val context: Context) {
                 (buttons and 0x07).toByte(),
                 dx.coerceIn(-127, 127).toByte(),
                 dy.coerceIn(-127, 127).toByte(),
-                wheel.coerceIn(-127, 127).toByte()
+                wheel.coerceIn(-127, 127).toByte(),
+                pan.coerceIn(-127, 127).toByte()
             )
             val sent = hid.sendReport(host, REPORT_ID_MOUSE, report)
             if (sent) Result.success(Unit)
@@ -397,7 +404,7 @@ class BluetoothHidController(private val context: Context) {
             0x75, 0x10, 0x95.toByte(), 0x01, 0x81.toByte(), 0x00,
             0xC0.toByte(),
 
-            // Report ID 3: Relative Mouse + Scroll Wheel
+            // Report ID 3: Relative Mouse + Vertical Wheel + Horizontal AC Pan
             0x05, 0x01, 0x09, 0x02, 0xA1.toByte(), 0x01,
             0x85.toByte(), 0x03,
             0x09, 0x01, 0xA1.toByte(), 0x00,
@@ -406,6 +413,8 @@ class BluetoothHidController(private val context: Context) {
             0x95.toByte(), 0x01, 0x75, 0x05, 0x81.toByte(), 0x01,
             0x05, 0x01, 0x09, 0x30, 0x09, 0x31, 0x09, 0x38,
             0x15, 0x81.toByte(), 0x25, 0x7F, 0x75, 0x08, 0x95.toByte(), 0x03, 0x81.toByte(), 0x06,
+            0x05, 0x0C, 0x0A, 0x38, 0x02,
+            0x15, 0x81.toByte(), 0x25, 0x7F, 0x75, 0x08, 0x95.toByte(), 0x01, 0x81.toByte(), 0x06,
             0xC0.toByte(),
             0xC0.toByte()
         )

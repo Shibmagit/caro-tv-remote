@@ -1,11 +1,15 @@
 package com.uistb.remote.ui
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
+import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -56,6 +60,7 @@ import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Mouse
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -63,23 +68,24 @@ import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SettingsRemote
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.filled.Dialpad
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -112,6 +118,7 @@ import com.uistb.remote.ui.components.KeyboardInputDialog
 import com.uistb.remote.ui.components.SpringHoldButton
 import com.uistb.remote.ui.components.ThemedPanel
 import com.uistb.remote.ui.components.TouchpadCard
+import com.uistb.remote.ui.components.VoiceListeningDialog
 import com.uistb.remote.ui.theme.LocalRemoteVisualTokens
 
 @Composable
@@ -120,6 +127,7 @@ fun RemoteScreen(viewModel: RemoteViewModel) {
     val btStatus by viewModel.btStatus.collectAsState()
     val tokens = LocalRemoteVisualTokens.current
 
+    val context = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
     var showNetworkDialog by remember { mutableStateOf(false) }
     var showBluetoothDialog by remember { mutableStateOf(false) }
@@ -132,6 +140,55 @@ fun RemoteScreen(viewModel: RemoteViewModel) {
         showBluetoothDialog = true
     }
 
+    val fallbackSpeechLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        if (res.resultCode == Activity.RESULT_OK) {
+            val spoken = res.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                .orEmpty()
+            if (spoken.isNotBlank()) {
+                viewModel.handleRecognizedSpeech(spoken)
+            }
+        }
+    }
+
+    fun launchSystemSpeechPrompt() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to type on CARO TV")
+        }
+        runCatching { fallbackSpeechLauncher.launch(intent) }.onFailure {
+            viewModel.showNotice(
+                title = "Voice Recognition Unavailable",
+                message = "No speech recognition service is available on this phone. Use the Keyboard button to type.",
+                isError = false
+            )
+        }
+    }
+
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            viewModel.startLiveVoiceInput { launchSystemSpeechPrompt() }
+        } else {
+            launchSystemSpeechPrompt()
+        }
+    }
+
+    fun triggerVoiceTyping() {
+        viewModel.performButtonHaptic()
+        val hasMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        if (hasMic) {
+            viewModel.startLiveVoiceInput { launchSystemSpeechPrompt() }
+        } else {
+            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         AmbientBackdrop()
 
@@ -141,8 +198,9 @@ fun RemoteScreen(viewModel: RemoteViewModel) {
                 .statusBarsPadding()
                 .navigationBarsPadding()
         ) {
-            // Header bar
+            // Sleek Floating Glass Top Bar
             ThemedPanel(
+                shape = RoundedCornerShape(24.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -154,33 +212,45 @@ fun RemoteScreen(viewModel: RemoteViewModel) {
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (tokens.isNothing) {
-                        Box(
-                            modifier = Modifier
-                                .size(9.dp)
-                                .clip(CircleShape)
-                                .background(tokens.accent)
-                        )
-                        Spacer(Modifier.width(8.dp))
+                    val indicatorColor = when {
+                        state.mode == TransportMode.WIFI_ADB && state.isConnected -> Color(0xFF4ADE80)
+                        state.mode == TransportMode.BLUETOOTH_HID && btStatus.connectedDeviceName != null -> Color(0xFF4ADE80)
+                        state.mode == TransportMode.IR_BLASTER -> tokens.accent
+                        else -> Color(0xFFF59E0B)
                     }
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(indicatorColor)
+                    )
+                    Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            "CARO TV REMOTE",
+                            "CARO TV",
                             fontWeight = FontWeight.Bold,
+                            letterSpacing = if (tokens.isNothing) 1.2.sp else 0.4.sp,
                             fontFamily = tokens.fontFamily,
-                            fontSize = if (tokens.isCompact) 15.sp else 17.sp
+                            fontSize = if (tokens.isCompact) 14.sp else 16.sp
                         )
                         Text(
-                            state.statusText,
+                            state.lastCodeText.ifBlank { state.statusText },
                             fontSize = 11.sp,
                             fontFamily = tokens.fontFamily,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (state.lastCodeText.isNotBlank()) tokens.accent
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
 
-                    // Prominent Keyboard Modal button (fixed visibility above IME!)
+                    IconButton(onClick = { triggerVoiceTyping() }) {
+                        Icon(
+                            Icons.Default.Mic,
+                            contentDescription = "Voice Type",
+                            tint = tokens.accent
+                        )
+                    }
                     IconButton(onClick = { showKeyboardDialog = true }) {
                         Icon(Icons.Default.Keyboard, contentDescription = "Open Keyboard")
                     }
@@ -191,7 +261,8 @@ fun RemoteScreen(viewModel: RemoteViewModel) {
                                 onClick = {
                                     if (state.isConnected) viewModel.disconnectAdb() else viewModel.connectAdb()
                                 },
-                                enabled = !state.isConnecting
+                                enabled = !state.isConnecting,
+                                contentPadding = PaddingValues(horizontal = 8.dp)
                             ) {
                                 Text(
                                     when {
@@ -199,6 +270,8 @@ fun RemoteScreen(viewModel: RemoteViewModel) {
                                         state.isConnected -> "Live"
                                         else -> "Connect"
                                     },
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
                                     color = if (state.isConnected) Color(0xFF4ADE80) else tokens.accent,
                                     fontFamily = tokens.fontFamily
                                 )
@@ -235,76 +308,50 @@ fun RemoteScreen(viewModel: RemoteViewModel) {
                 }
             }
 
-            // Transport selector row
-            Row(
+            // Segmented Apple-style Transport Switcher Pill
+            ThemedPanel(
+                shape = RoundedCornerShape(50),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 14.dp, vertical = 2.dp)
             ) {
-                FilterChip(
-                    selected = state.mode == TransportMode.WIFI_ADB,
-                    onClick = { viewModel.setMode(TransportMode.WIFI_ADB) },
-                    label = { Text("Wi-Fi ADB", fontSize = 11.sp, fontFamily = tokens.fontFamily) }
-                )
-                FilterChip(
-                    selected = state.mode == TransportMode.BLUETOOTH_HID,
-                    onClick = {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !btStatus.hasPermission) {
-                            btPermissionLauncher.launch(
-                                arrayOf(
-                                    Manifest.permission.BLUETOOTH_CONNECT,
-                                    Manifest.permission.BLUETOOTH_ADVERTISE
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    TransportSegmentItem(
+                        label = "Wi-Fi ADB",
+                        selected = state.mode == TransportMode.WIFI_ADB,
+                        enabled = true,
+                        onClick = { viewModel.setMode(TransportMode.WIFI_ADB) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    TransportSegmentItem(
+                        label = if (btStatus.supportedOnPhone) "Bluetooth" else "BT (9+)",
+                        selected = state.mode == TransportMode.BLUETOOTH_HID,
+                        enabled = btStatus.supportedOnPhone,
+                        onClick = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !btStatus.hasPermission) {
+                                btPermissionLauncher.launch(
+                                    arrayOf(
+                                        Manifest.permission.BLUETOOTH_CONNECT,
+                                        Manifest.permission.BLUETOOTH_ADVERTISE
+                                    )
                                 )
-                            )
-                        } else {
-                            viewModel.setMode(TransportMode.BLUETOOTH_HID)
-                        }
-                    },
-                    enabled = btStatus.supportedOnPhone,
-                    label = {
-                        Text(
-                            if (btStatus.supportedOnPhone) "Bluetooth" else "BT (9+)",
-                            fontSize = 11.sp,
-                            fontFamily = tokens.fontFamily
-                        )
-                    }
-                )
-                FilterChip(
-                    selected = state.mode == TransportMode.IR_BLASTER,
-                    onClick = { viewModel.setMode(TransportMode.IR_BLASTER) },
-                    enabled = state.irAvailable,
-                    label = {
-                        Text(
-                            if (state.irAvailable) "IR" else "No IR",
-                            fontSize = 11.sp,
-                            fontFamily = tokens.fontFamily
-                        )
-                    }
-                )
-                Spacer(Modifier.weight(1f))
-                if (state.lastCodeText.isNotEmpty()) {
-                    Text(
-                        state.lastCodeText,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp,
-                        color = tokens.accent,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                            } else {
+                                viewModel.setMode(TransportMode.BLUETOOTH_HID)
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    TransportSegmentItem(
+                        label = if (state.irAvailable) "IR Blaster" else "No IR",
+                        selected = state.mode == TransportMode.IR_BLASTER,
+                        enabled = state.irAvailable,
+                        onClick = { viewModel.setMode(TransportMode.IR_BLASTER) },
+                        modifier = Modifier.weight(1f)
                     )
                 }
-            }
-
-            TabRow(
-                selectedTabIndex = selectedTab,
-                containerColor = Color.Transparent,
-                contentColor = tokens.accent
-            ) {
-                Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Remote", fontSize = 12.sp) })
-                Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Numpad", fontSize = 12.sp) })
-                Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("Codes", fontSize = 12.sp) })
-                Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text("Settings", fontSize = 12.sp) })
             }
 
             AnimatedContent(
@@ -323,15 +370,36 @@ fun RemoteScreen(viewModel: RemoteViewModel) {
                     3 -> SettingsTab(state = state, viewModel = viewModel)
                 }
             }
+
+            // Floating Liquid Glass Bottom Navigation Dock
+            FloatingBottomDock(
+                selectedTab = selectedTab,
+                onSelectTab = { idx ->
+                    viewModel.performButtonHaptic()
+                    selectedTab = idx
+                }
+            )
         }
     }
 
     if (showKeyboardDialog) {
         KeyboardInputDialog(
             mode = state.mode,
+            voiceTextDraft = state.voiceTextDraft,
+            onVoiceDraftConsumed = { viewModel.consumeVoiceDraft() },
+            onOpenVoiceTyping = { triggerVoiceTyping() },
             onDismiss = { showKeyboardDialog = false },
             onSendText = { txt, enter -> viewModel.sendText(txt, enter) },
             onBackspace = { viewModel.sendBackspace() }
+        )
+    }
+
+    if (state.isVoiceListening) {
+        VoiceListeningDialog(
+            partialText = state.voicePartialText,
+            mode = state.mode,
+            onStop = { viewModel.stopLiveVoiceInput() },
+            onCancel = { viewModel.cancelLiveVoiceInput() }
         )
     }
 
@@ -418,25 +486,37 @@ private fun MainRemoteTab(state: RemoteUiState, viewModel: RemoteViewModel) {
             RemoteIconButton(UiStbButtons.SETTINGS, Icons.Default.Settings, null, haptics, viewModel)
         }
 
-        // D-Pad / Touchpad mode switch
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+        // Sleek D-Pad / Touchpad Segmented Pill
+        ThemedPanel(
+            shape = RoundedCornerShape(50),
+            modifier = Modifier.width(230.dp)
         ) {
-            FilterChip(
-                selected = !touchpadMode,
-                onClick = { touchpadMode = false },
-                label = { Text("D-Pad", fontSize = 11.sp, fontFamily = tokens.fontFamily) }
-            )
-            FilterChip(
-                selected = touchpadMode,
-                onClick = {
-                    touchpadMode = true
-                    viewModel.onTouchpadSelected()
-                },
-                leadingIcon = { Icon(Icons.Default.Mouse, contentDescription = null, modifier = Modifier.size(14.dp)) },
-                label = { Text("Touchpad", fontSize = 11.sp, fontFamily = tokens.fontFamily) }
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                TransportSegmentItem(
+                    label = "D-Pad",
+                    selected = !touchpadMode,
+                    enabled = true,
+                    onClick = {
+                        viewModel.performButtonHaptic()
+                        touchpadMode = false
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                TransportSegmentItem(
+                    label = "Touchpad",
+                    selected = touchpadMode,
+                    enabled = true,
+                    onClick = {
+                        viewModel.performButtonHaptic()
+                        touchpadMode = true
+                        viewModel.onTouchpadSelected()
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
 
         AnimatedContent(
@@ -459,6 +539,7 @@ private fun MainRemoteTab(state: RemoteUiState, viewModel: RemoteViewModel) {
                     onClick = { viewModel.sendMouseClick() },
                     onRightClick = { viewModel.press(UiStbButtons.BACK) },
                     onScroll = { delta -> viewModel.sendMouseScroll(delta) },
+                    onHorizontalScroll = { dx -> viewModel.sendHorizontalScroll(dx) },
                     onScrollHoldStart = { dir -> viewModel.startScrollHold(dir) },
                     onScrollHoldEnd = { viewModel.stopScrollHold() },
                     onIrMouseToggle = { viewModel.press(UiStbButtons.MOUSE_TOGGLE) }
@@ -497,15 +578,19 @@ private fun MainRemoteTab(state: RemoteUiState, viewModel: RemoteViewModel) {
             }
         }
 
-        // Navigation row
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            RemoteIconButton(UiStbButtons.BACK, Icons.AutoMirrored.Filled.ArrowBack, null, haptics, viewModel)
-            RemoteIconButton(UiStbButtons.HOME, Icons.Default.Home, tokens.accent.copy(alpha = 0.28f), haptics, viewModel)
-            RemoteIconButton(UiStbButtons.MENU, Icons.Default.Menu, null, haptics, viewModel)
-            RemoteIconButton(UiStbButtons.MOUSE_TOGGLE, Icons.Default.Mouse, null, haptics, viewModel)
+        // Unified Navigation Glass Capsule
+        ThemedPanel(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                RemoteIconButton(UiStbButtons.BACK, Icons.AutoMirrored.Filled.ArrowBack, null, haptics, viewModel)
+                RemoteIconButton(UiStbButtons.HOME, Icons.Default.Home, tokens.accent.copy(alpha = 0.28f), haptics, viewModel)
+                RemoteIconButton(UiStbButtons.MENU, Icons.Default.Menu, null, haptics, viewModel)
+                RemoteIconButton(UiStbButtons.MOUSE_TOGGLE, Icons.Default.Mouse, null, haptics, viewModel)
+            }
         }
 
         // Volume & Channel rockers
@@ -1193,6 +1278,110 @@ private fun AppNoticeDialog(
                         ) {
                             Text(notice.actionLabel, fontSize = 12.sp)
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TransportSegmentItem(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalRemoteVisualTokens.current
+    val bg = when {
+        selected -> tokens.accent
+        else -> Color.Transparent
+    }
+    val fg = when {
+        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.40f)
+        selected -> tokens.onAccent
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(bg)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(vertical = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            fontSize = 11.5.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            fontFamily = tokens.fontFamily,
+            color = fg,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun FloatingBottomDock(
+    selectedTab: Int,
+    onSelectTab: (Int) -> Unit
+) {
+    val tokens = LocalRemoteVisualTokens.current
+    val items = listOf(
+        Triple(0, "Remote", Icons.Default.SettingsRemote),
+        Triple(1, "Numpad", Icons.Default.Dialpad),
+        Triple(2, "Codes", Icons.Default.Tag),
+        Triple(3, "Settings", Icons.Default.Tune)
+    )
+
+    ThemedPanel(
+        shape = RoundedCornerShape(30.dp),
+        elevated = true,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            items.forEach { (idx, title, icon) ->
+                val selected = selectedTab == idx
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(if (selected) tokens.accent.copy(alpha = 0.22f) else Color.Transparent)
+                        .border(
+                            width = if (selected) 1.dp else 0.dp,
+                            color = if (selected) tokens.accent.copy(alpha = 0.65f) else Color.Transparent,
+                            shape = RoundedCornerShape(24.dp)
+                        )
+                        .clickable { onSelectTab(idx) }
+                        .padding(vertical = 9.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        icon,
+                        contentDescription = title,
+                        tint = if (selected) tokens.accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    if (selected) {
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            title,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = tokens.fontFamily,
+                            color = tokens.accent,
+                            maxLines = 1
+                        )
                     }
                 }
             }

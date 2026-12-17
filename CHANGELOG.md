@@ -2,6 +2,23 @@
 
 All notable changes to **CARO TV Remote** (*Initiated by Shivam*) are documented in this file.
 
+## [v1.2.0] — 2026-12-17
+
+### Added & Revamped
+- **Authentic Apple-Style Liquid Glass Overhaul:**
+  - Multi-stop specular rim refraction, top-edge meniscus highlights, bottom caustic bounce, and responsive spring press bloom (`SpringHoldButton` & `ThemedPanel`).
+  - Enhanced blurred multi-orb luminous ambient backdrop (`AmbientBackdrop`).
+- **Redesigned App Architecture:**
+  - Replaced the flat top tab strip with a **Floating Liquid Glass Top Bar** (status dot, live command readout, 1-tap Voice Mic, Keyboard, and Connection controls), an Apple-style **Segmented Transport Pill** (`Wi-Fi ADB` | `Bluetooth` | `IR Blaster`), and a **Floating Bottom Glass Navigation Dock** (`Remote` | `Numpad` | `Codes` | `Settings`).
+  - Unified Navigation Glass Capsule (`Back`, `Home`, `Menu`, `Mouse`) and segmented `D-Pad | Touchpad` switcher.
+- **Sideways (Horizontal) Scrolling on Touchpad:**
+  - Added **2-finger horizontal swipe** anywhere on the touchpad AND a dedicated bottom **SIDEWAYS SCROLL** strip (`◄ / ►`).
+  - Sends native HID `AC Pan` (`0x0238`) over Bluetooth HID (or `DPAD_LEFT`/`DPAD_RIGHT` in D-Pad Scroll mode, Wi-Fi ADB, and IR).
+- **Voice Typing to TV:**
+  - Added a 1-tap **Mic** button in both the top bar and the floating Keyboard dialog.
+  - Streams live speech recognition via an animated Liquid Glass **Voice Listening Overlay** (`SpeechRecognizer`, with automatic fallback to system `RecognizerIntent`).
+  - Configurable **Auto-Send Voice Typing** and **Submit Enter After Voice** toggles in Settings.
+
 ## [v1.1.0] — 2026-12-13
 
 ### Added

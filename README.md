@@ -5,7 +5,7 @@
 # CARO TV Remote
 
 [![Download Latest APK](https://img.shields.io/badge/Download-Latest%20APK-0A84FF?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Shibmagit/caro-tv-remote/releases/latest)
-[![Changelog](https://img.shields.io/badge/Changelog-v1.1.0-0EA5E9?style=for-the-badge)](CHANGELOG.md)
+[![Changelog](https://img.shields.io/badge/Changelog-v1.2.0-0EA5E9?style=for-the-badge)](CHANGELOG.md)
 [![Feedback & Issues](https://img.shields.io/badge/Feedback-Report%20Issue-16A34A?style=for-the-badge&logo=github)](https://github.com/Shibmagit/caro-tv-remote/issues/new/choose)
 [![Initiated by Shivam](https://img.shields.io/badge/Initiated%20by-Shivam-7C3AED?style=for-the-badge)](https://github.com/Shibmagit)
 
@@ -32,14 +32,15 @@
 
 ---
 
-## Key Features (`v1.1.0`)
+## Key Features (`v1.2.0`)
 
+- **Apple-Inspired Liquid Glass Architecture:** Specular rim refraction, meniscus highlights, blurred multi-orb backdrop, floating top pill, segmented transport capsules, and a **Floating Bottom Glass Dock**.
 - **3 Control Modes:** Fast binary Wi-Fi ADB (`<5 ms`, auto-scan LAN), Bluetooth HID Keyboard/Media/Mouse (Android 9+), and NEC 38 kHz IR Blaster (`0x4040`).
-- **Interactive Touchpad & Smooth Scrolling:**
+- **2D Touchpad (Vertical & Sideways Scrolling):**
   - **1-finger slide** with acceleration curve + **tap to click**.
-  - **2-finger vertical drag** anywhere on the pad, **1-thumb drag on the right-edge Scroll Strip**, or **holdable Scroll Up/Down buttons** in both **Wi-Fi ADB** and **Bluetooth** modes.
+  - **2-finger drag** vertically or horizontally anywhere on the pad, **right-edge Vertical Scroll Strip**, **bottom Sideways Scroll Strip**, and holdable Scroll Up/Down buttons.
   - **Scroll Mode** (`Mouse Wheel` or `Universal D-Pad`), **Natural Scrolling**, **Touchpad Sensitivity (`0.8x–4.0x`)**, and **Scroll Speed (`0.5x–3.0x`)** sliders.
-- **Floating Keyboard Dialog:** Tap the keyboard icon in the top bar to open a centered typing dialog above your soft keyboard (full A–Z in Wi-Fi ADB & Bluetooth; digits & symbols `0-9`, `.`, `@`, `Tab`, `Enter` in IR mode).
+- **Voice Typing & Floating Keyboard Dialog:** Tap the **Mic** icon to dictate searches/URLs straight to your TV with live Liquid Glass listening feedback, or tap **Keyboard** to type (full A–Z & voice in Wi-Fi ADB & Bluetooth; digits & symbols `0-9`, `.`, `@`, `Tab`, `Enter` in IR mode).
 - **4 Themes & Deep Visual Customizability:**
   - **Liquid Glass** (Apple-inspired translucent panels, specular rims, animated blurred ambient orbs, adjustable glass opacity)
   - **Nothing OS** (monochrome dot-matrix grid, monospace labels, hairline borders, signature accent dot)

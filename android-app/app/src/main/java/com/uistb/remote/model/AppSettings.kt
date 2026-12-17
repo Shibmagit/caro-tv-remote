@@ -67,6 +67,8 @@ data class AppSettings(
     val scrollSpeed: Float = 1.4f,
     val scrollMode: ScrollMode = ScrollMode.MOUSE_WHEEL,
     val naturalScrolling: Boolean = true,
+    val autoSendVoiceText: Boolean = true,
+    val voiceAutoSubmitEnter: Boolean = true,
     val host: String = "192.168.254.10",
     val port: Int = 5555
 )

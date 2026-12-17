@@ -373,6 +373,20 @@ fun SettingsTab(
                     checked = settings.naturalScrolling,
                     onCheckedChange = { v -> viewModel.updateSettings { it.copy(naturalScrolling = v) } }
                 )
+
+                SettingToggleRow(
+                    title = "Auto-Send Voice Typing",
+                    subtitle = "Speak and immediately type on TV (turn off to review in keyboard box)",
+                    checked = settings.autoSendVoiceText,
+                    onCheckedChange = { v -> viewModel.updateSettings { it.copy(autoSendVoiceText = v) } }
+                )
+
+                SettingToggleRow(
+                    title = "Submit Enter After Voice",
+                    subtitle = "Automatically press Enter/Search after voice typing",
+                    checked = settings.voiceAutoSubmitEnter,
+                    onCheckedChange = { v -> viewModel.updateSettings { it.copy(voiceAutoSubmitEnter = v) } }
+                )
             }
         }
 
