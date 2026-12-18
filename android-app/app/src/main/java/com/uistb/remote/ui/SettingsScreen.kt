@@ -476,6 +476,50 @@ fun SettingsTab(
                     onCheckedChange = { v -> viewModel.updateSettings { it.copy(naturalScrolling = v) } }
                 )
 
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Air Mouse & Bridge",
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = tokens.fontFamily,
+                    fontSize = 14.sp,
+                    color = tokens.accent
+                )
+                Text(
+                    "Air Mouse Sensitivity: %.1fx".format(settings.airMouseSensitivity),
+                    fontSize = 12.sp,
+                    fontFamily = tokens.fontFamily
+                )
+                Slider(
+                    value = settings.airMouseSensitivity,
+                    onValueChange = { v -> viewModel.updateSettings { it.copy(airMouseSensitivity = v) } },
+                    valueRange = 0.5f..4.0f
+                )
+
+                Text(
+                    "Air Mouse Smoothing: ${(settings.airMouseSmoothing * 100f).roundToInt()}%",
+                    fontSize = 12.sp,
+                    fontFamily = tokens.fontFamily
+                )
+                Slider(
+                    value = settings.airMouseSmoothing,
+                    onValueChange = { v -> viewModel.updateSettings { it.copy(airMouseSmoothing = v) } },
+                    valueRange = 0.0f..0.75f
+                )
+
+                SettingToggleRow(
+                    title = "Invert Air Mouse Vertical Axis",
+                    subtitle = "Reverse tilt up/down pointer direction",
+                    checked = settings.airMouseInvertY,
+                    onCheckedChange = { v -> viewModel.updateSettings { it.copy(airMouseInvertY = v) } }
+                )
+
+                SettingToggleRow(
+                    title = "Shibma Launcher UDP Bridge (Port ${settings.shibmaBridgePort})",
+                    subtitle = "Send sub-ms Air Mouse packets to Shibma Launcher on TV (turn off for system ADB cursor)",
+                    checked = settings.shibmaBridgeEnabled,
+                    onCheckedChange = { v -> viewModel.updateSettings { it.copy(shibmaBridgeEnabled = v) } }
+                )
+
                 SettingToggleRow(
                     title = "Auto-Send Voice Typing",
                     subtitle = "Speak and immediately type on TV (turn off to review in keyboard box)",

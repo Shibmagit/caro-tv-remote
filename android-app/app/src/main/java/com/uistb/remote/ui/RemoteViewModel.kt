@@ -11,6 +11,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.uistb.remote.BuildConfig
 import com.uistb.remote.adb.AdbTcpClient
+import com.uistb.remote.adb.BridgeUdpClient
 import com.uistb.remote.adb.DiscoveredBox
 import com.uistb.remote.adb.LanScanner
 import com.uistb.remote.bt.BluetoothHidController
@@ -26,6 +27,8 @@ import com.uistb.remote.model.RemoteButton
 import com.uistb.remote.model.ScrollMode
 import com.uistb.remote.model.ThemeStyle
 import com.uistb.remote.model.UiStbButtons
+import com.uistb.remote.sensor.AirMouseController
+import com.uistb.remote.sensor.AirMouseStatus
 import com.uistb.remote.update.ReleaseInfo
 import com.uistb.remote.update.UpdateChecker
 import kotlinx.coroutines.Dispatchers
@@ -84,10 +87,13 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     private val prefs = application.getSharedPreferences("caro_remote_prefs", Context.MODE_PRIVATE)
     private val irController = IrBlasterController(application)
     private val adbClient = AdbTcpClient()
+    private val bridgeUdpClient = BridgeUdpClient()
     private val hapticManager = HapticManager(application)
     val bluetoothController = BluetoothHidController(application)
+    private val airMouseController = AirMouseController(application)
 
     val btStatus: StateFlow<BtConnectionStatus> = bluetoothController.status
+    val airMouseStatus: StateFlow<AirMouseStatus> = airMouseController.status
 
     private val initialSettings = loadSettings()
     private val initialMode = when {
@@ -111,14 +117,27 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
 
     private var holdJob: Job? = null
     private var mouseFlushJob: Job? = null
+    private var bridgeFlushJob: Job? = null
     private var scrollFlushJob: Job? = null
     private var horizontalScrollFlushJob: Job? = null
     private var scrollHoldJob: Job? = null
     private var speechRecognizer: SpeechRecognizer? = null
     private val pendingMouseDx = AtomicInteger(0)
     private val pendingMouseDy = AtomicInteger(0)
+    private val pendingBridgeLock = Any()
+    private var pendingBridgeDx = 0f
+    private var pendingBridgeDy = 0f
     private val pendingScroll = AtomicInteger(0)
     private val pendingHorizontalScroll = AtomicInteger(0)
+
+    init {
+        airMouseController.updateTuning(
+            sensitivity = initialSettings.airMouseSensitivity,
+            smoothing = initialSettings.airMouseSmoothing,
+            deadzone = initialSettings.airMouseDeadzone,
+            invertY = initialSettings.airMouseInvertY
+        )
+    }
 
     private fun loadSettings(): AppSettings {
         val styleName = prefs.getString("theme_style", ThemeStyle.LIQUID_GLASS.name)
@@ -152,6 +171,12 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             scrollSpeed = prefs.getFloat("scroll_speed", 1.4f),
             scrollMode = runCatching { ScrollMode.valueOf(scrollModeName!!) }.getOrDefault(ScrollMode.MOUSE_WHEEL),
             naturalScrolling = prefs.getBoolean("natural_scrolling", true),
+            airMouseSensitivity = prefs.getFloat("air_mouse_sensitivity", 1.6f),
+            airMouseSmoothing = prefs.getFloat("air_mouse_smoothing", 0.28f),
+            airMouseDeadzone = prefs.getFloat("air_mouse_deadzone", 0.03f),
+            airMouseInvertY = prefs.getBoolean("air_mouse_invert_y", false),
+            shibmaBridgeEnabled = prefs.getBoolean("shibma_bridge_enabled", false),
+            shibmaBridgePort = prefs.getInt("shibma_bridge_port", 5566),
             autoSendVoiceText = prefs.getBoolean("auto_send_voice", true),
             voiceAutoSubmitEnter = prefs.getBoolean("voice_auto_enter", true),
             host = prefs.getString("host", "192.168.254.10") ?: "192.168.254.10",
@@ -187,11 +212,23 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             .putFloat("scroll_speed", updated.scrollSpeed)
             .putString("scroll_mode", updated.scrollMode.name)
             .putBoolean("natural_scrolling", updated.naturalScrolling)
+            .putFloat("air_mouse_sensitivity", updated.airMouseSensitivity)
+            .putFloat("air_mouse_smoothing", updated.airMouseSmoothing)
+            .putFloat("air_mouse_deadzone", updated.airMouseDeadzone)
+            .putBoolean("air_mouse_invert_y", updated.airMouseInvertY)
+            .putBoolean("shibma_bridge_enabled", updated.shibmaBridgeEnabled)
+            .putInt("shibma_bridge_port", updated.shibmaBridgePort)
             .putBoolean("auto_send_voice", updated.autoSendVoiceText)
             .putBoolean("voice_auto_enter", updated.voiceAutoSubmitEnter)
             .putString("host", updated.host)
             .putInt("port", updated.port)
             .apply()
+        airMouseController.updateTuning(
+            sensitivity = updated.airMouseSensitivity,
+            smoothing = updated.airMouseSmoothing,
+            deadzone = updated.airMouseDeadzone,
+            invertY = updated.airMouseInvertY
+        )
         _uiState.update { it.copy(settings = updated) }
     }
 
@@ -307,6 +344,116 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                 actionLabel = "Switch to Wi-Fi ADB",
                 action = NoticeAction.SWITCH_TO_WIFI_ADB
             )
+        }
+    }
+
+    fun startAirMouse(): Boolean {
+        if (!airMouseController.isSupported) {
+            showNotice(
+                title = "Air Mouse Sensor Unavailable",
+                message = "This device does not expose a hardware gyroscope or rotation sensor. Switch to the 2D Touchpad tab instead.",
+                isError = false
+            )
+            return false
+        }
+        val state = _uiState.value
+        if (state.mode == TransportMode.IR_BLASTER && !state.settings.shibmaBridgeEnabled) {
+            showNotice(
+                title = "Air Mouse in IR Mode",
+                message = "Continuous gyroscope Air Mouse movement requires Wi-Fi ADB, Shibma UDP Bridge, or Bluetooth HID. Switch to Wi-Fi ADB or toggle IR Mouse Mode (0x47).",
+                isError = false,
+                actionLabel = "Switch to Wi-Fi ADB",
+                action = NoticeAction.SWITCH_TO_WIFI_ADB
+            )
+            airMouseController.stop()
+            return false
+        }
+        return airMouseController.start { dx, dy, rawDx, rawDy ->
+            dispatchAirMouseDelta(dx, dy, rawDx, rawDy)
+        }
+    }
+
+    fun stopAirMouse() {
+        airMouseController.stop()
+        synchronized(pendingBridgeLock) {
+            pendingBridgeDx = 0f
+            pendingBridgeDy = 0f
+        }
+        resetMouseQueue()
+    }
+
+    fun toggleAirMousePause() {
+        performTouchpadTapHaptic()
+        val nowPaused = airMouseController.togglePaused()
+        _uiState.update {
+            it.copy(lastCodeText = if (nowPaused) "Air Mouse Paused (Clutch)" else "Air Mouse Aiming Active")
+        }
+    }
+
+    fun recenterAirMouse() {
+        performTouchpadTapHaptic()
+        airMouseController.recenter()
+        _uiState.update { it.copy(lastCodeText = "Air Mouse Re-Centered") }
+    }
+
+    fun sendAirMouseClick() {
+        airMouseController.stabilizeForClick()
+        sendMouseClick()
+    }
+
+    fun sendAirMouseBackClick() {
+        val state = _uiState.value
+        if (state.mode == TransportMode.WIFI_ADB && state.settings.shibmaBridgeEnabled) {
+            performButtonHaptic()
+            viewModelScope.launch {
+                bridgeUdpClient.sendPacket(
+                    host = state.settings.host,
+                    port = state.settings.shibmaBridgePort,
+                    rightClick = true
+                )
+            }
+            _uiState.update { it.copy(lastCodeText = "Bridge Right-Click / Back") }
+        } else {
+            press(UiStbButtons.BACK)
+        }
+    }
+
+    private fun dispatchAirMouseDelta(dx: Int, dy: Int, rawDx: Float, rawDy: Float) {
+        val state = _uiState.value
+        if (state.mode == TransportMode.WIFI_ADB && state.settings.shibmaBridgeEnabled) {
+            sendBridgeMove(rawDx, rawDy)
+        } else if (dx != 0 || dy != 0) {
+            sendMouseMove(dx, dy)
+        }
+    }
+
+    private fun sendBridgeMove(dx: Float, dy: Float) {
+        if (dx == 0f && dy == 0f) return
+        synchronized(pendingBridgeLock) {
+            pendingBridgeDx += dx
+            pendingBridgeDy += dy
+        }
+        if (bridgeFlushJob?.isActive == true) return
+        bridgeFlushJob = viewModelScope.launch(Dispatchers.IO) {
+            while (isActive) {
+                val bx: Float
+                val by: Float
+                synchronized(pendingBridgeLock) {
+                    bx = pendingBridgeDx
+                    by = pendingBridgeDy
+                    pendingBridgeDx = 0f
+                    pendingBridgeDy = 0f
+                }
+                if (bx == 0f && by == 0f) break
+                val s = _uiState.value.settings
+                bridgeUdpClient.sendPacket(
+                    host = s.host,
+                    port = s.shibmaBridgePort,
+                    dx = bx,
+                    dy = by
+                )
+                delay(16L)
+            }
         }
     }
 
@@ -448,6 +595,11 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
 
     fun sendMouseMove(dx: Int, dy: Int) {
         if (dx == 0 && dy == 0) return
+        val cur = _uiState.value
+        if (cur.mode == TransportMode.WIFI_ADB && cur.settings.shibmaBridgeEnabled) {
+            sendBridgeMove(dx.toFloat(), dy.toFloat())
+            return
+        }
         pendingMouseDx.addAndGet(dx)
         pendingMouseDy.addAndGet(dy)
         if (mouseFlushJob?.isActive == true) return
@@ -481,9 +633,17 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     fun sendMouseClick() {
         performTouchpadTapHaptic()
         viewModelScope.launch(Dispatchers.IO) {
-            when (_uiState.value.mode) {
+            val state = _uiState.value
+            when (state.mode) {
                 TransportMode.WIFI_ADB -> {
-                    if (ensureAdbConnected()) {
+                    if (state.settings.shibmaBridgeEnabled) {
+                        bridgeUdpClient.sendPacket(
+                            host = state.settings.host,
+                            port = state.settings.shibmaBridgePort,
+                            click = true
+                        )
+                        _uiState.update { it.copy(lastCodeText = "Bridge Air Mouse Click") }
+                    } else if (ensureAdbConnected()) {
                         adbClient.sendMouseClick()
                         _uiState.update { it.copy(lastCodeText = "ADB Mouse Click") }
                     }
@@ -878,10 +1038,13 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     override fun onCleared() {
         stopHold()
         stopScrollHold()
+        airMouseController.stop()
         mouseFlushJob?.cancel()
+        bridgeFlushJob?.cancel()
         scrollFlushJob?.cancel()
         horizontalScrollFlushJob?.cancel()
         cleanupSpeechRecognizer()
+        bridgeUdpClient.close()
         bluetoothController.release()
         super.onCleared()
     }

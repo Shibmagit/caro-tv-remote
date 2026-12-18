@@ -2,6 +2,19 @@
 
 All notable changes to **CARO TV Remote** (*Initiated by Shivam*) are documented in this file.
 
+## [v1.3.0] — 2026-12-18
+
+### Added & Updated
+- **Gyroscope Air Mouse Control:**
+  - Added a 3-mode **D-Pad | Touchpad | Air Mouse** segmented switcher on the main remote screen.
+  - Built `AirMouseController` with tilt-invariant 3D gravity projection (`TYPE_GYROSCOPE` + `TYPE_ACCELEROMETER`, plus automatic `ROTATION_VECTOR` fallback on phones without a dedicated gyro), stationary bias calibration, tremor deadzone, radial precision acceleration curve, and click-stabilization so tapping Click never shakes your pointer off small buttons.
+  - Added an interactive Liquid Glass **Air Mouse HUD** featuring a live reactive crosshair reticle, finger micro-adjustments on the pad, **Hold/Pause (Clutch)** and **Center** buttons, stabilized **Click (OK)**, **Back**, vertical scroll buttons, and a **SIDEWAYS SCROLL** strip.
+  - Added **Shibma Launcher UDP Bridge (Port 5566)** option (`BridgeUdpClient`) alongside native Wi-Fi ADB binary mouse events and Bluetooth HID mouse reports, plus **Air Mouse Sensitivity**, **Air Mouse Smoothing**, and **Invert Vertical Axis** settings.
+  - Automatically unregisters motion sensors when switching away from Air Mouse, switching tabs, or backgrounding the app.
+- **Refreshed CARO TV Remote App Icon:**
+  - Updated the launcher icon, round icon, Settings emblem, and repository branding artwork to the new green-and-gold Liquid Glass **Caro TV Remote** badge.
+- *(Includes all unreleased `v1.2.0` features in the published release APK: Apple-style Liquid Glass refraction & blur overhaul, floating bottom dock, 2-finger & strip Sideways Scrolling, and live Voice Typing.)*
+
 ## [v1.2.0] — 2026-12-17
 
 ### Added & Revamped

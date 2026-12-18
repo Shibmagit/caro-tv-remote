@@ -42,12 +42,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Backspace
@@ -97,6 +101,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -129,6 +134,7 @@ import com.uistb.remote.bt.BtConnectionStatus
 import com.uistb.remote.ir.NecIrEncoder
 import com.uistb.remote.model.RemoteButton
 import com.uistb.remote.model.UiStbButtons
+import com.uistb.remote.ui.components.AirMouseCard
 import com.uistb.remote.ui.components.AmbientBackdrop
 import com.uistb.remote.ui.components.KeyboardInputDialog
 import com.uistb.remote.ui.components.LocalAmbientBackdropLayer
@@ -591,11 +597,48 @@ fun RemoteScreen(viewModel: RemoteViewModel) {
     }
 }
 
+private enum class RemotePadMode {
+    DPAD,
+    TOUCHPAD,
+    AIR_MOUSE
+}
+
 @Composable
 private fun MainRemoteTab(state: RemoteUiState, viewModel: RemoteViewModel) {
     val tokens = LocalRemoteVisualTokens.current
     val haptics = state.settings.hapticsEnabled
-    var touchpadMode by remember { mutableStateOf(false) }
+    val airStatus by viewModel.airMouseStatus.collectAsState()
+    val context = LocalContext.current
+    var padMode by remember { mutableStateOf(RemotePadMode.DPAD) }
+
+    DisposableEffect(padMode, state.mode, state.settings.shibmaBridgeEnabled, context) {
+        if (padMode == RemotePadMode.AIR_MOUSE) {
+            val started = viewModel.startAirMouse()
+            if (!started) {
+                viewModel.stopAirMouse()
+            }
+        } else {
+            viewModel.stopAirMouse()
+        }
+
+        val owner = context as? LifecycleOwner
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> viewModel.stopAirMouse()
+                Lifecycle.Event.ON_RESUME -> {
+                    if (padMode == RemotePadMode.AIR_MOUSE) {
+                        viewModel.startAirMouse()
+                    }
+                }
+                else -> Unit
+            }
+        }
+        owner?.lifecycle?.addObserver(observer)
+        onDispose {
+            owner?.lifecycle?.removeObserver(observer)
+            viewModel.stopAirMouse()
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -623,49 +666,110 @@ private fun MainRemoteTab(state: RemoteUiState, viewModel: RemoteViewModel) {
             RemoteIconButton(UiStbButtons.SETTINGS, Icons.Default.Settings, null, haptics, viewModel)
         }
 
-        // Sleek D-Pad / Touchpad Segmented Pill
+        // Sleek D-Pad / Touchpad / Air Mouse Segmented Pill
         ThemedPanel(
             shape = RoundedCornerShape(50),
-            modifier = Modifier.width(230.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 316.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            val activePadIdx = when (padMode) {
+                RemotePadMode.DPAD -> 0
+                RemotePadMode.TOUCHPAD -> 1
+                RemotePadMode.AIR_MOUSE -> 2
+            }
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(4.dp)
             ) {
-                TransportSegmentItem(
-                    label = "D-Pad",
-                    selected = !touchpadMode,
-                    enabled = true,
-                    onClick = {
-                        viewModel.performButtonHaptic()
-                        touchpadMode = false
-                    },
-                    modifier = Modifier.weight(1f)
+                val segWidth = maxWidth / 3f
+                val padPillOffset by animateDpAsState(
+                    targetValue = segWidth * activePadIdx,
+                    animationSpec = spring(dampingRatio = 0.80f, stiffness = 420f),
+                    label = "pad_pill_offset"
                 )
-                TransportSegmentItem(
-                    label = "Touchpad",
-                    selected = touchpadMode,
-                    enabled = true,
-                    onClick = {
-                        viewModel.performButtonHaptic()
-                        touchpadMode = true
-                        viewModel.onTouchpadSelected()
-                    },
-                    modifier = Modifier.weight(1f)
+                Box(
+                    modifier = Modifier
+                        .offset(x = padPillOffset)
+                        .width(segWidth)
+                        .height(30.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(tokens.accent)
                 )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(30.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TransportSegmentItem(
+                        label = "D-Pad",
+                        selected = padMode == RemotePadMode.DPAD,
+                        enabled = true,
+                        onClick = {
+                            viewModel.performButtonHaptic()
+                            padMode = RemotePadMode.DPAD
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    TransportSegmentItem(
+                        label = "Touchpad",
+                        selected = padMode == RemotePadMode.TOUCHPAD,
+                        enabled = true,
+                        onClick = {
+                            viewModel.performButtonHaptic()
+                            padMode = RemotePadMode.TOUCHPAD
+                            viewModel.onTouchpadSelected()
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    TransportSegmentItem(
+                        label = "Air Mouse",
+                        selected = padMode == RemotePadMode.AIR_MOUSE,
+                        enabled = true,
+                        onClick = {
+                            viewModel.performButtonHaptic()
+                            padMode = RemotePadMode.AIR_MOUSE
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
 
         AnimatedContent(
-            targetState = touchpadMode,
+            targetState = padMode,
             transitionSpec = {
                 fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) togetherWith
                     fadeOut(spring(stiffness = Spring.StiffnessMediumLow))
             },
             label = "pad_switch"
-        ) { isTouchpad ->
-            if (isTouchpad) {
-                TouchpadCard(
+        ) { mode ->
+            when (mode) {
+                RemotePadMode.AIR_MOUSE -> AirMouseCard(
+                    mode = state.mode,
+                    bridgeEnabled = state.settings.shibmaBridgeEnabled,
+                    bridgePort = state.settings.shibmaBridgePort,
+                    airStatus = airStatus,
+                    size = tokens.dpadSize,
+                    sensitivity = state.settings.airMouseSensitivity,
+                    scrollSpeed = state.settings.scrollSpeed,
+                    hapticsEnabled = state.settings.touchpadHapticsEnabled,
+                    onTogglePause = { viewModel.toggleAirMousePause() },
+                    onRecenter = { viewModel.recenterAirMouse() },
+                    onFineMove = { dx, dy -> viewModel.sendMouseMove(dx, dy) },
+                    onDragEnd = { viewModel.resetMouseQueue() },
+                    onClick = { viewModel.sendAirMouseClick() },
+                    onRightClick = { viewModel.sendAirMouseBackClick() },
+                    onScroll = { delta -> viewModel.sendMouseScroll(delta) },
+                    onHorizontalScroll = { dx -> viewModel.sendHorizontalScroll(dx) },
+                    onScrollHoldStart = { dir -> viewModel.startScrollHold(dir) },
+                    onScrollHoldEnd = { viewModel.stopScrollHold() },
+                    onIrMouseToggle = { viewModel.press(UiStbButtons.MOUSE_TOGGLE) }
+                )
+                RemotePadMode.TOUCHPAD -> TouchpadCard(
                     mode = state.mode,
                     size = tokens.dpadSize,
                     sensitivity = state.settings.touchpadSensitivity,
@@ -681,8 +785,7 @@ private fun MainRemoteTab(state: RemoteUiState, viewModel: RemoteViewModel) {
                     onScrollHoldEnd = { viewModel.stopScrollHold() },
                     onIrMouseToggle = { viewModel.press(UiStbButtons.MOUSE_TOGGLE) }
                 )
-            } else {
-                ThemedPanel(
+                RemotePadMode.DPAD -> ThemedPanel(
                     shape = tokens.dpadShape,
                     elevated = true,
                     modifier = Modifier.size(tokens.dpadSize)
