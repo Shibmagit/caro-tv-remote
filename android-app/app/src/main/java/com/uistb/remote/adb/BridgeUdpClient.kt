@@ -2,14 +2,14 @@ package com.uistb.remote.adb
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
 
 /**
  * Ultra-low-latency local UDP client compatible with companion TV Air Mouse bridges
- * (default port 5566). Sends compact JSON packets matching CaroInputPacket.
+ * (default port 5566). Sends compact JSON packets matching CaroInputPacket without
+ * allocating org.json objects on hot 60 Hz sensor loops.
  */
 class BridgeUdpClient {
     @Volatile
@@ -50,15 +50,48 @@ class BridgeUdpClient {
             rightClick: Boolean = false,
             key: String? = null
         ): String {
-            val obj = JSONObject()
-            if (dx != 0f) obj.put("dx", dx.toDouble())
-            if (dy != 0f) obj.put("dy", dy.toDouble())
-            if (scrollV != 0f) obj.put("scrollV", scrollV.toDouble())
-            if (scrollH != 0f) obj.put("scrollH", scrollH.toDouble())
-            if (click) obj.put("click", true)
-            if (rightClick) obj.put("rightClick", true)
-            if (!key.isNullOrBlank()) obj.put("key", key)
-            return obj.toString()
+            val sb = StringBuilder(64).append('{')
+            var first = true
+
+            fun appendSep() {
+                if (first) first = false else sb.append(',')
+            }
+
+            if (dx != 0f) {
+                appendSep(); sb.append("\"dx\":").append(dx)
+            }
+            if (dy != 0f) {
+                appendSep(); sb.append("\"dy\":").append(dy)
+            }
+            if (scrollV != 0f) {
+                appendSep(); sb.append("\"scrollV\":").append(scrollV)
+            }
+            if (scrollH != 0f) {
+                appendSep(); sb.append("\"scrollH\":").append(scrollH)
+            }
+            if (click) {
+                appendSep(); sb.append("\"click\":true")
+            }
+            if (rightClick) {
+                appendSep(); sb.append("\"rightClick\":true")
+            }
+            if (!key.isNullOrBlank()) {
+                appendSep(); sb.append("\"key\":\"").append(escapeJson(key)).append('"')
+            }
+            return sb.append('}').toString()
+        }
+
+        private fun escapeJson(raw: String): String = buildString(raw.length) {
+            for (ch in raw) {
+                when (ch) {
+                    '\\' -> append("\\\\")
+                    '"' -> append("\\\"")
+                    '\n' -> append("\\n")
+                    '\r' -> append("\\r")
+                    '\t' -> append("\\t")
+                    else -> append(ch)
+                }
+            }
         }
     }
 }
