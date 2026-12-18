@@ -892,9 +892,10 @@ fun AirMouseCard(
                 contentAlignment = Alignment.Center
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
-                    val cx = size.width * 0.5f
-                    val cy = size.height * 0.5f
-                    val maxR = minOf(size.width, size.height) * 0.38f
+                    val canvasSize = this.size
+                    val cx = canvasSize.width * 0.5f
+                    val cy = canvasSize.height * 0.5f
+                    val maxR = minOf(canvasSize.width, canvasSize.height) * 0.38f
 
                     drawCircle(
                         color = tokens.rimLight.copy(alpha = 0.22f),
