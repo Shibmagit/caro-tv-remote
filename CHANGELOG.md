@@ -2,6 +2,17 @@
 
 All notable changes to **CARO TV Remote** (*Initiated by Shivam*) are documented in this file.
 
+## [v1.4.0] — 2026-12-18
+
+### Added & Improved
+- **Full-Screen Touchpad & Air Mouse Mode:** Tap the **Expand (`[ ]`)** button on either Touchpad or Air Mouse to open an edge-to-edge full-screen pointer canvas with quick Touchpad <-> Air Mouse switching, live reticle visuals, right-edge **Vertical (`V SCRL`)** & bottom **Sideways Scroll** strips, and quick Voice / Keyboard / Home buttons.
+- **Hold & Drag (Touchpad + Air Mouse):**
+  - Added **Drag-Lock (`Drag`)** toggle pill across regular & full-screen pads PLUS **Double-Tap & Hold then Slide** trackpad-style dragging across **Wi-Fi ADB** (`BTN_LEFT` binary event stream), **Bluetooth HID** (persistent button mask), and **Shibma Launcher UDP Bridge (`drag` frames)**.
+- **Up/Down Scroll & Multi-Finger Gestures in Air Mouse:**
+  - Added 2-finger Up/Down & Left/Right scrolling and a dedicated right-edge **Vertical Scroll (`V SCRL`)** strip directly inside **Air Mouse** (plus holdable `▲`/`▼` scroll buttons).
+  - Added **2-finger quick tap (`Back`)** and **3-finger quick tap (`Home`)** gestures on both Touchpad and Air Mouse surfaces.
+- **Cross-App Shibma UDP Routing:** When **Shibma UDP Bridge** is active, vertical/sideways scrolls and Home/Back gestures route seamlessly alongside Air Mouse aiming & Hold-and-Drag so third-party apps on TV can be navigated smoothly too.
+
 ## [v1.3.0] — 2026-12-18
 
 ### Added & Updated

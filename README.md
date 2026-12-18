@@ -5,7 +5,7 @@
 # CARO TV Remote
 
 [![Download Latest APK](https://img.shields.io/badge/Download-Latest%20APK-0A84FF?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Shibmagit/caro-tv-remote/releases/latest)
-[![Changelog](https://img.shields.io/badge/Changelog-v1.3.0-0EA5E9?style=for-the-badge)](CHANGELOG.md)
+[![Changelog](https://img.shields.io/badge/Changelog-v1.4.0-0EA5E9?style=for-the-badge)](CHANGELOG.md)
 [![Feedback & Issues](https://img.shields.io/badge/Feedback-Report%20Issue-16A34A?style=for-the-badge&logo=github)](https://github.com/Shibmagit/caro-tv-remote/issues/new/choose)
 [![Initiated by Shivam](https://img.shields.io/badge/Initiated%20by-Shivam-7C3AED?style=for-the-badge)](https://github.com/Shibmagit)
 
@@ -32,13 +32,15 @@
 
 ---
 
-## Key Features (`v1.3.0`)
+## Key Features (`v1.4.0`)
 
 - **Apple-Inspired Liquid Glass Architecture:** Real-time GPU backdrop blur, vibrancy, and AGSL rounded-box edge lens refraction (Android 12/13+), specular meniscus highlights, blurred multi-orb backdrop, overlaid floating top pill & segmented transport capsule, and a sliding-pill **Floating Bottom Glass Dock**.
 - **3 Control Modes:** Fast binary Wi-Fi ADB (`<5 ms`, auto-scan LAN), Bluetooth HID Keyboard/Media/Mouse (Android 9+), and NEC 38 kHz IR Blaster (`0x4040`).
-- **Tilt-Invariant Air Mouse (Gyroscope & Rotation Fallback):**
-  - Wave your phone comfortably at any wrist angle to steer the TV cursor in **Wi-Fi ADB**, **Bluetooth HID**, or optional sub-ms **Shibma Launcher UDP Bridge (Port 5566)**.
-  - Includes **Hold/Clutch Pause**, **Center**, click-stabilized **Click**, **Back**, vertical + **Sideways Scroll**, fine finger touch trim, **Sensitivity**, **Smoothing**, and **Invert Y-Axis** settings.
+- **Full-Screen Touchpad & Air Mouse + Hold & Drag + Gestures:**
+  - Expand either **Touchpad** or **Air Mouse** into an immersive **Full-Screen Pointer Canvas** with vertical (`V SCRL`) & sideways edge strips, bottom Click / Back / Drag Lock / Scroll / Home / Mic / Keyboard controls, and instant **Touchpad <-> Air Mouse** toggle.
+  - **Hold & Drag:** Lock Left-Drag with the **Drag** pill OR **double-tap & hold then slide** anywhere on Touchpad/Air Mouse across Wi-Fi ADB, Bluetooth HID, and Shibma UDP Bridge.
+  - **Up/Down Scroll & Multi-Finger Gestures:** 2-finger vertical/sideways drag, right-edge `V SCRL` strip in **both** Touchpad & Air Mouse, 2-finger tap (`Back`), and 3-finger tap (`Home`).
+  - Tilt-invariant 3D gyroscope aiming (`TYPE_GYROSCOPE` + `ACCELEROMETER`, with `ROTATION_VECTOR` fallback), Hold/Pause Clutch, Re-center, Sensitivity, Smoothing, and Invert Y-Axis controls.
 - **2D Touchpad (Vertical & Sideways Scrolling):**
   - **1-finger slide** with acceleration curve + **tap to click**.
   - **2-finger drag** vertically or horizontally anywhere on the pad, **right-edge Vertical Scroll Strip**, **bottom Sideways Scroll Strip**, and holdable Scroll Up/Down buttons.

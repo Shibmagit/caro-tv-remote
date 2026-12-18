@@ -345,6 +345,12 @@ class AdbTcpClient {
             Triple(0, 0, 0)
         )
 
+    suspend fun sendMouseButtonState(pressed: Boolean): Result<Unit> =
+        writeEvents(
+            Triple(1, 272, if (pressed) 1 else 0),
+            Triple(0, 0, 0)
+        )
+
     suspend fun sendMouseScroll(wheelDelta: Int): Result<Unit> {
         if (wheelDelta == 0) return Result.success(Unit)
         return writeEvents(Triple(2, 8, wheelDelta), Triple(0, 0, 0)) // REL_WHEEL = 8

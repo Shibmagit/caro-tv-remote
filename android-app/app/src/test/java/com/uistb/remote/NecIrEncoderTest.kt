@@ -132,10 +132,18 @@ class NecIrEncoderTest {
 
     @Test
     fun bridgeUdpJsonBuildsCompactCompatiblePayload() {
-        val json = BridgeUdpClient.buildPacketJson(dx = 4.5f, dy = -2.0f, click = true)
+        val json = BridgeUdpClient.buildPacketJson(
+            dx = 4.5f,
+            dy = -2.0f,
+            click = true,
+            drag = true,
+            gesture = "home"
+        )
         assertTrue(json.contains("\"dx\":4.5"))
         assertTrue(json.contains("\"dy\":-2.0"))
         assertTrue(json.contains("\"click\":true"))
+        assertTrue(json.contains("\"drag\":true"))
+        assertTrue(json.contains("\"gesture\":\"home\""))
         assertFalse(json.contains("rightClick"))
         assertEquals(-PI.toFloat() / 2f, AirMouseMath.wrapAngleDelta((1.5 * PI).toFloat()), 0.01f)
     }

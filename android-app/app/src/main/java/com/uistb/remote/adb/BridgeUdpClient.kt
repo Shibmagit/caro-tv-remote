@@ -24,10 +24,12 @@ class BridgeUdpClient {
         scrollH: Float = 0f,
         click: Boolean = false,
         rightClick: Boolean = false,
+        drag: Boolean? = null,
+        gesture: String? = null,
         key: String? = null
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val payload = buildPacketJson(dx, dy, scrollV, scrollH, click, rightClick, key)
+            val payload = buildPacketJson(dx, dy, scrollV, scrollH, click, rightClick, drag, gesture, key)
             val bytes = payload.toByteArray(Charsets.UTF_8)
             val sock = socket ?: DatagramSocket().also { socket = it }
             val addr = InetAddress.getByName(host)
@@ -48,9 +50,11 @@ class BridgeUdpClient {
             scrollH: Float = 0f,
             click: Boolean = false,
             rightClick: Boolean = false,
+            drag: Boolean? = null,
+            gesture: String? = null,
             key: String? = null
         ): String {
-            val sb = StringBuilder(64).append('{')
+            val sb = StringBuilder(72).append('{')
             var first = true
 
             fun appendSep() {
@@ -74,6 +78,12 @@ class BridgeUdpClient {
             }
             if (rightClick) {
                 appendSep(); sb.append("\"rightClick\":true")
+            }
+            if (drag != null) {
+                appendSep(); sb.append("\"drag\":").append(drag)
+            }
+            if (!gesture.isNullOrBlank()) {
+                appendSep(); sb.append("\"gesture\":\"").append(escapeJson(gesture)).append('"')
             }
             if (!key.isNullOrBlank()) {
                 appendSep(); sb.append("\"key\":\"").append(escapeJson(key)).append('"')

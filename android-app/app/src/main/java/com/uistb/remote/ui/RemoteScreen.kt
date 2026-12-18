@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
 import android.speech.RecognizerIntent
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
@@ -136,6 +137,7 @@ import com.uistb.remote.model.RemoteButton
 import com.uistb.remote.model.UiStbButtons
 import com.uistb.remote.ui.components.AirMouseCard
 import com.uistb.remote.ui.components.AmbientBackdrop
+import com.uistb.remote.ui.components.FullScreenPointerOverlay
 import com.uistb.remote.ui.components.KeyboardInputDialog
 import com.uistb.remote.ui.components.LocalAmbientBackdropLayer
 import com.uistb.remote.ui.components.LocalAmbientRootCoords
@@ -159,9 +161,50 @@ fun RemoteScreen(viewModel: RemoteViewModel) {
 
     val context = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
+    var padMode by remember { mutableStateOf(RemotePadMode.DPAD) }
+    var showFullScreenPointer by remember { mutableStateOf(false) }
     var showNetworkDialog by remember { mutableStateOf(false) }
     var showBluetoothDialog by remember { mutableStateOf(false) }
     var showKeyboardDialog by remember { mutableStateOf(false) }
+
+    val airStatus by viewModel.airMouseStatus.collectAsState()
+
+    BackHandler(enabled = showFullScreenPointer) {
+        showFullScreenPointer = false
+    }
+
+    DisposableEffect(selectedTab, padMode, state.mode, state.settings.shibmaBridgeEnabled, context) {
+        val wantAirMouse = selectedTab == 0 && padMode == RemotePadMode.AIR_MOUSE
+        if (wantAirMouse) {
+            val started = viewModel.startAirMouse()
+            if (!started) {
+                viewModel.stopAirMouse()
+            }
+        } else {
+            viewModel.stopAirMouse()
+            if (selectedTab != 0 && state.isDragHeld) {
+                viewModel.setDragHeld(false)
+            }
+        }
+
+        val owner = context as? LifecycleOwner
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> viewModel.stopAirMouse()
+                Lifecycle.Event.ON_RESUME -> {
+                    if (selectedTab == 0 && padMode == RemotePadMode.AIR_MOUSE) {
+                        viewModel.startAirMouse()
+                    }
+                }
+                else -> Unit
+            }
+        }
+        owner?.lifecycle?.addObserver(observer)
+        onDispose {
+            owner?.lifecycle?.removeObserver(observer)
+            viewModel.stopAirMouse()
+        }
+    }
 
     val btPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -263,7 +306,13 @@ fun RemoteScreen(viewModel: RemoteViewModel) {
                     modifier = Modifier.fillMaxSize()
                 ) { tab ->
                     when (tab) {
-                        0 -> MainRemoteTab(state = state, viewModel = viewModel)
+                        0 -> MainRemoteTab(
+                            state = state,
+                            viewModel = viewModel,
+                            padMode = padMode,
+                            onPadModeChange = { padMode = it },
+                            onExpandFullScreen = { showFullScreenPointer = true }
+                        )
                         1 -> NumpadAndAppsTab(state = state, viewModel = viewModel)
                         2 -> HexCodesTab(viewModel = viewModel)
                         3 -> SettingsTab(state = state, viewModel = viewModel)
@@ -518,6 +567,47 @@ fun RemoteScreen(viewModel: RemoteViewModel) {
         }
     }
 
+    if (showFullScreenPointer && selectedTab == 0) {
+        FullScreenPointerOverlay(
+            isAirMouse = padMode == RemotePadMode.AIR_MOUSE,
+            mode = state.mode,
+            bridgeEnabled = state.settings.shibmaBridgeEnabled,
+            bridgePort = state.settings.shibmaBridgePort,
+            airStatus = airStatus,
+            touchpadSensitivity = state.settings.touchpadSensitivity,
+            airSensitivity = state.settings.airMouseSensitivity,
+            scrollSpeed = state.settings.scrollSpeed,
+            hapticsEnabled = state.settings.touchpadHapticsEnabled,
+            isDragHeld = state.isDragHeld,
+            onSwitchPointerMode = { toAir ->
+                viewModel.performButtonHaptic()
+                padMode = if (toAir) RemotePadMode.AIR_MOUSE else RemotePadMode.TOUCHPAD
+                if (!toAir) viewModel.onTouchpadSelected()
+            },
+            onExitFullScreen = {
+                viewModel.performButtonHaptic()
+                showFullScreenPointer = false
+            },
+            onTogglePause = { viewModel.toggleAirMousePause() },
+            onRecenter = { viewModel.recenterAirMouse() },
+            onToggleDragHeld = { viewModel.toggleDragHeld() },
+            onDoubleTapDragChange = { held -> viewModel.setDragHeld(held) },
+            onMove = { dx, dy -> viewModel.sendMouseMove(dx, dy) },
+            onDragEnd = { viewModel.resetMouseQueue() },
+            onClick = {
+                if (padMode == RemotePadMode.AIR_MOUSE) viewModel.sendAirMouseClick() else viewModel.sendMouseClick()
+            },
+            onRightClick = { viewModel.sendAirMouseBackClick() },
+            onHomeGesture = { viewModel.sendGestureAction("home") },
+            onScroll = { delta -> viewModel.sendMouseScroll(delta) },
+            onHorizontalScroll = { dx -> viewModel.sendHorizontalScroll(dx) },
+            onScrollHoldStart = { dir -> viewModel.startScrollHold(dir) },
+            onScrollHoldEnd = { viewModel.stopScrollHold() },
+            onVoiceType = { triggerVoiceTyping() },
+            onOpenKeyboard = { showKeyboardDialog = true }
+        )
+    }
+
     if (showKeyboardDialog) {
         KeyboardInputDialog(
             mode = state.mode,
@@ -604,41 +694,16 @@ private enum class RemotePadMode {
 }
 
 @Composable
-private fun MainRemoteTab(state: RemoteUiState, viewModel: RemoteViewModel) {
+private fun MainRemoteTab(
+    state: RemoteUiState,
+    viewModel: RemoteViewModel,
+    padMode: RemotePadMode,
+    onPadModeChange: (RemotePadMode) -> Unit,
+    onExpandFullScreen: () -> Unit
+) {
     val tokens = LocalRemoteVisualTokens.current
     val haptics = state.settings.hapticsEnabled
     val airStatus by viewModel.airMouseStatus.collectAsState()
-    val context = LocalContext.current
-    var padMode by remember { mutableStateOf(RemotePadMode.DPAD) }
-
-    DisposableEffect(padMode, state.mode, state.settings.shibmaBridgeEnabled, context) {
-        if (padMode == RemotePadMode.AIR_MOUSE) {
-            val started = viewModel.startAirMouse()
-            if (!started) {
-                viewModel.stopAirMouse()
-            }
-        } else {
-            viewModel.stopAirMouse()
-        }
-
-        val owner = context as? LifecycleOwner
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> viewModel.stopAirMouse()
-                Lifecycle.Event.ON_RESUME -> {
-                    if (padMode == RemotePadMode.AIR_MOUSE) {
-                        viewModel.startAirMouse()
-                    }
-                }
-                else -> Unit
-            }
-        }
-        owner?.lifecycle?.addObserver(observer)
-        onDispose {
-            owner?.lifecycle?.removeObserver(observer)
-            viewModel.stopAirMouse()
-        }
-    }
 
     Column(
         modifier = Modifier
@@ -710,7 +775,7 @@ private fun MainRemoteTab(state: RemoteUiState, viewModel: RemoteViewModel) {
                         enabled = true,
                         onClick = {
                             viewModel.performButtonHaptic()
-                            padMode = RemotePadMode.DPAD
+                            onPadModeChange(RemotePadMode.DPAD)
                         },
                         modifier = Modifier.weight(1f)
                     )
@@ -720,7 +785,7 @@ private fun MainRemoteTab(state: RemoteUiState, viewModel: RemoteViewModel) {
                         enabled = true,
                         onClick = {
                             viewModel.performButtonHaptic()
-                            padMode = RemotePadMode.TOUCHPAD
+                            onPadModeChange(RemotePadMode.TOUCHPAD)
                             viewModel.onTouchpadSelected()
                         },
                         modifier = Modifier.weight(1f)
@@ -731,7 +796,7 @@ private fun MainRemoteTab(state: RemoteUiState, viewModel: RemoteViewModel) {
                         enabled = true,
                         onClick = {
                             viewModel.performButtonHaptic()
-                            padMode = RemotePadMode.AIR_MOUSE
+                            onPadModeChange(RemotePadMode.AIR_MOUSE)
                         },
                         modifier = Modifier.weight(1f)
                     )
@@ -757,12 +822,20 @@ private fun MainRemoteTab(state: RemoteUiState, viewModel: RemoteViewModel) {
                     sensitivity = state.settings.airMouseSensitivity,
                     scrollSpeed = state.settings.scrollSpeed,
                     hapticsEnabled = state.settings.touchpadHapticsEnabled,
+                    isDragHeld = state.isDragHeld,
                     onTogglePause = { viewModel.toggleAirMousePause() },
                     onRecenter = { viewModel.recenterAirMouse() },
+                    onToggleDragHeld = { viewModel.toggleDragHeld() },
+                    onDoubleTapDragChange = { held -> viewModel.setDragHeld(held) },
+                    onExpandFullScreen = {
+                        viewModel.performButtonHaptic()
+                        onExpandFullScreen()
+                    },
                     onFineMove = { dx, dy -> viewModel.sendMouseMove(dx, dy) },
                     onDragEnd = { viewModel.resetMouseQueue() },
                     onClick = { viewModel.sendAirMouseClick() },
                     onRightClick = { viewModel.sendAirMouseBackClick() },
+                    onHomeGesture = { viewModel.sendGestureAction("home") },
                     onScroll = { delta -> viewModel.sendMouseScroll(delta) },
                     onHorizontalScroll = { dx -> viewModel.sendHorizontalScroll(dx) },
                     onScrollHoldStart = { dir -> viewModel.startScrollHold(dir) },
@@ -775,10 +848,18 @@ private fun MainRemoteTab(state: RemoteUiState, viewModel: RemoteViewModel) {
                     sensitivity = state.settings.touchpadSensitivity,
                     scrollSpeed = state.settings.scrollSpeed,
                     hapticsEnabled = state.settings.touchpadHapticsEnabled,
+                    isDragHeld = state.isDragHeld,
+                    onToggleDragHeld = { viewModel.toggleDragHeld() },
+                    onDoubleTapDragChange = { held -> viewModel.setDragHeld(held) },
+                    onExpandFullScreen = {
+                        viewModel.performButtonHaptic()
+                        onExpandFullScreen()
+                    },
                     onMove = { dx, dy -> viewModel.sendMouseMove(dx, dy) },
                     onDragEnd = { viewModel.resetMouseQueue() },
                     onClick = { viewModel.sendMouseClick() },
-                    onRightClick = { viewModel.press(UiStbButtons.BACK) },
+                    onRightClick = { viewModel.sendAirMouseBackClick() },
+                    onHomeGesture = { viewModel.sendGestureAction("home") },
                     onScroll = { delta -> viewModel.sendMouseScroll(delta) },
                     onHorizontalScroll = { dx -> viewModel.sendHorizontalScroll(dx) },
                     onScrollHoldStart = { dir -> viewModel.startScrollHold(dir) },

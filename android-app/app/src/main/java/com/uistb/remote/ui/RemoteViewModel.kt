@@ -80,7 +80,8 @@ data class RemoteUiState(
     val activeNotice: AppNotice? = null,
     val isVoiceListening: Boolean = false,
     val voicePartialText: String = "",
-    val voiceTextDraft: String = ""
+    val voiceTextDraft: String = "",
+    val isDragHeld: Boolean = false
 )
 
 class RemoteViewModel(application: Application) : AndroidViewModel(application) {
@@ -265,6 +266,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setMode(mode: TransportMode) {
+        if (_uiState.value.isDragHeld) setDragHeld(false)
         when (mode) {
             TransportMode.IR_BLASTER -> {
                 if (!irController.isAvailable) {
@@ -374,12 +376,81 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun stopAirMouse() {
+        if (_uiState.value.isDragHeld) setDragHeld(false)
         airMouseController.stop()
         synchronized(pendingBridgeLock) {
             pendingBridgeDx = 0f
             pendingBridgeDy = 0f
         }
         resetMouseQueue()
+    }
+
+    fun setDragHeld(held: Boolean) {
+        val state = _uiState.value
+        if (state.mode == TransportMode.IR_BLASTER && !state.settings.shibmaBridgeEnabled) {
+            _uiState.update { it.copy(isDragHeld = false) }
+            return
+        }
+        if (state.isDragHeld == held) return
+        performTouchpadTapHaptic()
+        _uiState.update {
+            it.copy(
+                isDragHeld = held,
+                lastCodeText = if (held) "Hold & Drag Active" else "Drag Released"
+            )
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            when (state.mode) {
+                TransportMode.WIFI_ADB -> {
+                    if (state.settings.shibmaBridgeEnabled) {
+                        bridgeUdpClient.sendPacket(
+                            host = state.settings.host,
+                            port = state.settings.shibmaBridgePort,
+                            drag = held
+                        )
+                    } else if (ensureAdbConnected()) {
+                        adbClient.sendMouseButtonState(held)
+                    }
+                }
+                TransportMode.BLUETOOTH_HID -> {
+                    bluetoothController.setMouseLeftButtonHeld(held)
+                }
+                TransportMode.IR_BLASTER -> {
+                    if (state.settings.shibmaBridgeEnabled) {
+                        bridgeUdpClient.sendPacket(
+                            host = state.settings.host,
+                            port = state.settings.shibmaBridgePort,
+                            drag = held
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun toggleDragHeld() {
+        setDragHeld(!_uiState.value.isDragHeld)
+    }
+
+    fun sendGestureAction(gestureName: String) {
+        performButtonHaptic()
+        val state = _uiState.value
+        if (state.mode == TransportMode.WIFI_ADB && state.settings.shibmaBridgeEnabled) {
+            viewModelScope.launch(Dispatchers.IO) {
+                bridgeUdpClient.sendPacket(
+                    host = state.settings.host,
+                    port = state.settings.shibmaBridgePort,
+                    gesture = gestureName
+                )
+            }
+            _uiState.update { it.copy(lastCodeText = "Bridge Gesture: ${gestureName.uppercase()}") }
+            return
+        }
+        when (gestureName.lowercase()) {
+            "back" -> press(UiStbButtons.BACK)
+            "home" -> press(UiStbButtons.HOME)
+            "menu" -> press(UiStbButtons.MENU)
+        }
     }
 
     fun toggleAirMousePause() {
@@ -397,6 +468,10 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun sendAirMouseClick() {
+        if (_uiState.value.isDragHeld) {
+            setDragHeld(false)
+            return
+        }
         airMouseController.stabilizeForClick()
         sendMouseClick()
     }
@@ -621,7 +696,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                         }
                     }
                     TransportMode.BLUETOOTH_HID -> {
-                        bluetoothController.sendMouseReport(0, mx, my, 0)
+                        bluetoothController.sendMouseReport(bluetoothController.mouseButtonsMask, mx, my, 0)
                     }
                     TransportMode.IR_BLASTER -> break
                 }
@@ -631,6 +706,10 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun sendMouseClick() {
+        if (_uiState.value.isDragHeld) {
+            setDragHeld(false)
+            return
+        }
         performTouchpadTapHaptic()
         viewModelScope.launch(Dispatchers.IO) {
             val state = _uiState.value
@@ -675,14 +754,23 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
 
                 when (_uiState.value.mode) {
                     TransportMode.WIFI_ADB -> {
-                        if (!ensureAdbConnected()) {
-                            pendingScroll.set(0)
-                            break
-                        }
-                        if (scrollMode == ScrollMode.DPAD_STEP) {
-                            adbClient.sendButton(if (step > 0) UiStbButtons.UP else UiStbButtons.DOWN)
+                        val curSettings = _uiState.value.settings
+                        if (curSettings.shibmaBridgeEnabled) {
+                            bridgeUdpClient.sendPacket(
+                                host = curSettings.host,
+                                port = curSettings.shibmaBridgePort,
+                                scrollV = step.toFloat()
+                            )
                         } else {
-                            adbClient.sendMouseScroll(step)
+                            if (!ensureAdbConnected()) {
+                                pendingScroll.set(0)
+                                break
+                            }
+                            if (scrollMode == ScrollMode.DPAD_STEP) {
+                                adbClient.sendButton(if (step > 0) UiStbButtons.UP else UiStbButtons.DOWN)
+                            } else {
+                                adbClient.sendMouseScroll(step)
+                            }
                         }
                     }
                     TransportMode.BLUETOOTH_HID -> {
@@ -736,11 +824,20 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
 
                 when (_uiState.value.mode) {
                     TransportMode.WIFI_ADB -> {
-                        if (!ensureAdbConnected()) {
-                            pendingHorizontalScroll.set(0)
-                            break
+                        val curSettings = _uiState.value.settings
+                        if (curSettings.shibmaBridgeEnabled) {
+                            bridgeUdpClient.sendPacket(
+                                host = curSettings.host,
+                                port = curSettings.shibmaBridgePort,
+                                scrollH = step.toFloat()
+                            )
+                        } else {
+                            if (!ensureAdbConnected()) {
+                                pendingHorizontalScroll.set(0)
+                                break
+                            }
+                            adbClient.sendButton(dirButton)
                         }
-                        adbClient.sendButton(dirButton)
                     }
                     TransportMode.BLUETOOTH_HID -> {
                         if (scrollMode == ScrollMode.DPAD_STEP) {

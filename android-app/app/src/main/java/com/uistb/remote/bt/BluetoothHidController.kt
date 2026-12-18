@@ -321,6 +321,16 @@ class BluetoothHidController(private val context: Context) {
         return Result.success(Unit)
     }
 
+    @Volatile
+    var mouseButtonsMask: Int = 0
+        private set
+
+    @SuppressLint("MissingPermission")
+    suspend fun setMouseLeftButtonHeld(held: Boolean): Result<Unit> {
+        mouseButtonsMask = if (held) 1 else 0
+        return sendMouseReport(mouseButtonsMask, 0, 0, 0, 0)
+    }
+
     @SuppressLint("MissingPermission")
     suspend fun sendMouseReport(
         buttons: Int,
