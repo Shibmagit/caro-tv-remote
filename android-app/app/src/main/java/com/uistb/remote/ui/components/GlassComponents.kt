@@ -25,12 +25,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -1132,13 +1134,19 @@ fun FullScreenPointerOverlay(
     val rx by animateFloatAsState(airStatus.reticleX, spring(stiffness = Spring.StiffnessMedium), label = "fs_rx")
     val ry by animateFloatAsState(airStatus.reticleY, spring(stiffness = Spring.StiffnessMedium), label = "fs_ry")
 
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(tokens.backgroundBase.copy(alpha = 0.96f))
             .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(12.dp)
+            .padding(
+                start = 12.dp,
+                end = 12.dp,
+                top = 12.dp,
+                bottom = if (navBarBottom > 0.dp) navBarBottom + 4.dp else 12.dp
+            )
     ) {
         Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // Top Fullscreen HUD

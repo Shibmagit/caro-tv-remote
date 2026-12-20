@@ -166,6 +166,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             hapticStrength = runCatching { HapticStrength.valueOf(hapticName!!) }.getOrDefault(HapticStrength.CRISP_CLICK),
             usePredefinedLraHaptics = prefs.getBoolean("use_predefined_lra", false),
             keepScreenOn = prefs.getBoolean("keep_screen_on", true),
+            hideSystemNavBar = prefs.getBoolean("hide_system_nav_bar", true),
             repeatDelayMs = prefs.getLong("repeat_delay_ms", 130L),
             repeatPeriodMs = prefs.getLong("repeat_period_ms", 120L),
             touchpadSensitivity = prefs.getFloat("touchpad_sensitivity", 2.0f),
@@ -207,6 +208,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             .putString("haptic_strength", updated.hapticStrength.name)
             .putBoolean("use_predefined_lra", updated.usePredefinedLraHaptics)
             .putBoolean("keep_screen_on", updated.keepScreenOn)
+            .putBoolean("hide_system_nav_bar", updated.hideSystemNavBar)
             .putLong("repeat_delay_ms", updated.repeatDelayMs)
             .putLong("repeat_period_ms", updated.repeatPeriodMs)
             .putFloat("touchpad_sensitivity", updated.touchpadSensitivity)

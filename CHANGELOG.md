@@ -2,6 +2,22 @@
 
 All notable changes to **CARO TV Remote** (*Initiated by Shivam*) are documented in this file.
 
+## [v1.5.0] — 2026-12-20
+
+### Changed & Fixed
+- **Clean Multi-Page Restructuring:**
+  - Decluttered the main **Remote** home screen down to essentials — Power/Input/Mute/Settings utility strip, centerpiece **D-Pad / OK**, Navigation Capsule, **VOL / CH** rockers, and 2 quick-open tiles (**Media** and **Numpad**).
+  - Moved **Touchpad & Air Mouse** to its own dedicated **Pointer** tab with a larger gesture canvas and quick **Full Screen / Voice / Type** actions (Air Mouse sensors automatically pause/stop when leaving the page or backgrounding the app).
+  - Added a dedicated **Tools** hub launching separate focused pages for **Media & Color Keys**, **Number Pad**, **TV App Shortcuts**, **IR Hex & Keycodes**, and the new **Connection Mode** dialog (`Wi-Fi ADB` / `Bluetooth HID` / `IR Blaster`).
+  - Split **Settings** into 5 organized category sub-pages (**Appearance & Liquid Glass**, **Haptics & Button Feel**, **Touchpad, Air Mouse & Voice**, **Display & Navigation Bar**, and **Updates, Feedback & About**) with live value subtitles and full `< Back` navigation.
+  - Replaced the double stacked top chrome with a single slim floating glass bar featuring a live clickable **Mode Pill** (`Wi-Fi` / `BT` / `IR`), **Voice Mic**, and **Keyboard**.
+- **System Navigation Bar Hiding (Sticky Immersive Mode):**
+  - Added reliable sticky immersive navigation bar hiding across Android 7–15 (`WindowInsetsControllerCompat` with `BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE`, `isNavigationBarContrastEnforced = false`, `shortEdges` cutout support, and legacy `IMMERSIVE_STICKY` flags for API 24–29).
+  - Re-applies immersive mode on `onResume()` and `onWindowFocusChanged(true)` (skipping when the soft keyboard is visible) so OEM skins (MIUI/HyperOS, ColorOS, OneUI, etc.) keep the bar hidden after closing dialogs, voice prompts, or system pickers.
+  - Added **Hide System Navigation Bar** toggle under **Settings → Display & Navigation Bar** (default ON).
+- **Fixed Floating Bottom Dock & Full-Screen Pointer Insets:**
+  - Replaced static double padding on `FloatingBottomDock` and `FullScreenPointerOverlay` with live `WindowInsets.navigationBars` detection so the dock sits flush (`12 dp`) when the nav bar is hidden and hugs cleanly (`4 dp`) above visible bars instead of hovering awkwardly high.
+
 ## [v1.4.0] — 2026-12-18
 
 ### Added & Improved

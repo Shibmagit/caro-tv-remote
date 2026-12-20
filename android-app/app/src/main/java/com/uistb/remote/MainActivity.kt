@@ -1,16 +1,22 @@
 package com.uistb.remote
 
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.view.View
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.uistb.remote.model.AppearanceMode
 import com.uistb.remote.ui.RemoteScreen
@@ -18,9 +24,28 @@ import com.uistb.remote.ui.RemoteViewModel
 import com.uistb.remote.ui.theme.CaroRemoteTheme
 
 class MainActivity : ComponentActivity() {
+    private var currentHideNavBar: Boolean = true
+    private var currentIsDark: Boolean = true
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT)
+        )
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+            window.isStatusBarContrastEnforced = false
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        applySystemBars(hideNavBar = currentHideNavBar, isDark = currentIsDark)
+
         setContent {
             val vm: RemoteViewModel = viewModel()
             val state by vm.uiState.collectAsState()
@@ -44,14 +69,71 @@ class MainActivity : ComponentActivity() {
                 applyPreferredRefreshRate(settings.highRefreshRate120Fps)
             }
 
-            LaunchedEffect(isDark) {
-                val controller = WindowCompat.getInsetsController(window, window.decorView)
-                controller.isAppearanceLightStatusBars = !isDark
-                controller.isAppearanceLightNavigationBars = !isDark
+            LaunchedEffect(settings.hideSystemNavBar, isDark) {
+                currentHideNavBar = settings.hideSystemNavBar
+                currentIsDark = isDark
+                applySystemBars(hideNavBar = settings.hideSystemNavBar, isDark = isDark)
             }
 
             CaroRemoteTheme(settings = settings) {
                 RemoteScreen(viewModel = vm)
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        window.decorView.post {
+            applySystemBars(hideNavBar = currentHideNavBar, isDark = currentIsDark)
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            // Delay one frame so OEM system UI controllers (MIUI/ColorOS/OneUI) don't re-show the nav bar
+            // immediately after dismissing dialogs, voice overlays, or system pickers.
+            window.decorView.post {
+                applySystemBars(hideNavBar = currentHideNavBar, isDark = currentIsDark)
+            }
+        }
+    }
+
+    private fun applySystemBars(hideNavBar: Boolean, isDark: Boolean) {
+        val decor = window.decorView
+        val imeVisible = ViewCompat.getRootWindowInsets(decor)
+            ?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        val controller = WindowCompat.getInsetsController(window, decor)
+        controller.isAppearanceLightStatusBars = !isDark
+        controller.isAppearanceLightNavigationBars = !isDark
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+
+        if (hideNavBar && !imeVisible) {
+            controller.hide(WindowInsetsCompat.Type.navigationBars())
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                @Suppress("DEPRECATION")
+                decor.systemUiVisibility = (
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                        or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                        or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                        or (if (!isDark && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+                        } else 0)
+                )
+            }
+        } else if (!hideNavBar) {
+            controller.show(WindowInsetsCompat.Type.navigationBars())
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                @Suppress("DEPRECATION")
+                decor.systemUiVisibility = (
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                        or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                        or (if (!isDark && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+                        } else 0)
+                )
             }
         }
     }

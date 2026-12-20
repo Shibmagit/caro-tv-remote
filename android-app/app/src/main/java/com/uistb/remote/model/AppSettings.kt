@@ -68,6 +68,7 @@ data class AppSettings(
     val hapticStrength: HapticStrength = HapticStrength.CRISP_CLICK,
     val usePredefinedLraHaptics: Boolean = false,
     val keepScreenOn: Boolean = true,
+    val hideSystemNavBar: Boolean = true,
     val repeatDelayMs: Long = 130L,
     val repeatPeriodMs: Long = 120L,
     val touchpadSensitivity: Float = 2.0f,
