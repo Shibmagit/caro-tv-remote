@@ -13,6 +13,23 @@
 
 ---
 
+## Screenshots
+
+<p align="center">
+  <img src="screenshots/01-remote.png" width="24%" alt="Remote" />
+  <img src="screenshots/02-pointer-airmouse.png" width="24%" alt="Air Mouse" />
+  <img src="screenshots/03-tools.png" width="24%" alt="Tools" />
+  <img src="screenshots/04-media-colors.png" width="24%" alt="Media & Colors" />
+</p>
+<p align="center">
+  <img src="screenshots/05-numpad.png" width="24%" alt="Number Pad" />
+  <img src="screenshots/06-settings.png" width="24%" alt="Settings" />
+  <img src="screenshots/07-connection-mode.png" width="24%" alt="Connection Mode" />
+  <img src="screenshots/08-wifi-adb-dialog.png" width="24%" alt="Wi-Fi ADB" />
+</p>
+
+---
+
 ## Download & Install
 
 1. Tap **[Download Latest APK](https://github.com/Shibmagit/caro-tv-remote/releases/latest)** and save **`CARO-TV-Remote.apk`**.
